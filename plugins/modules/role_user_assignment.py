@@ -112,6 +112,60 @@ EXAMPLES = '''
 '''
 
 from ..module_utils.aap_module import AAPModule
+from ..module_utils.resource_type_map import (
+    get_expected_assignment_type,
+    lookup_path_for,
+    service_kind,
+)
+
+
+def _as_object_id(entity):
+    """Return the entity when it is already an object id, otherwise None.
+
+    Args:
+        entity: (str|int) A value from the object_ids list.
+
+    Returns:
+        str|int|None: The object id, or None when the value is a name that
+            still needs to be resolved.
+    """
+    if isinstance(entity, int):
+        return entity
+    text = str(entity).strip()
+    return text if text.isdigit() else None
+
+
+def _resolve_object_id(module, assignment_type, lookup_path, name):
+    """Resolve a resource name to the object id the RBAC API expects.
+
+    Args:
+        module: (AAPModule) Ansible module instance.
+        assignment_type: (str) Assignment type derived from the role content_type.
+        lookup_path: (str) API path owning the resource.
+        name: (str) Name of the resource to resolve.
+
+    Returns:
+        str|int: The object id for the resolved resource.
+    """
+    response = module.get_one(lookup_path, allow_none=True, name_or_id=name)
+    if response is None:
+        module.fail_json(msg=f"Unable to find {assignment_type} with name or id: {name}")
+
+    if service_kind(assignment_type) == "hub":
+        # Pulp-backed resources carry a pulp_href instead of a numeric id; the
+        # trailing UUID is what the Gateway RBAC API expects as object_id.
+        pulp_href = response.get("pulp_href", "")
+        uuid = pulp_href.rstrip("/").rsplit("/", 1)[-1] if pulp_href else ""
+        if not uuid:
+            module.fail_json(
+                msg=(
+                    f"Hub resource '{name}' at {lookup_path} returned no 'pulp_href' field. "
+                    "Cannot derive an object_id for role assignment."
+                )
+            )
+        return uuid
+
+    return response.get('id')
 
 
 def assign_user_role(module, auto_exit=False, **role_args):
@@ -188,17 +242,18 @@ def main():
     if user_ansible_id is not None:
         kwargs['user_ansible_id'] = user_ansible_id
 
+    # Route the object lookup to the service that actually owns the resource.
+    # Deriving an endpoint from the bare content_type suffix sent every type to
+    # the Gateway, so anything outside shared.organization/shared.team (for
+    # example awx.inventory or awx.jobtemplate) returned HTTP 404.
     raw_content_type = role_definition.get('content_type') or ''
-    content_suffix = raw_content_type.split('.')[-1] if '.' in raw_content_type else raw_content_type
+    try:
+        assignment_type = get_expected_assignment_type(raw_content_type)
+    except ValueError as exc:
+        module.fail_json(msg=str(exc))
+        return
 
-    endpoint_map = {
-        'organization': 'organizations',
-        'team': 'teams',
-        'inventory': 'inventories',
-        'credential': 'credentials',
-        'project': 'projects'
-    }
-    entity_type = endpoint_map.get(content_suffix, f"{content_suffix}s") if content_suffix else None
+    lookup_path = lookup_path_for(assignment_type) if assignment_type else None
 
     object_param = object_ids
 
@@ -215,20 +270,19 @@ def main():
         role_args['role_user_assignment'] = role_user_assignment
         assign_user_role(module, **role_args)
 
-    elif entity_type and object_param:
+    elif lookup_path and object_param:
 
         for entity in object_param:
 
-            if not isinstance(entity, int):
-                response = module.get_one(entity_type, allow_none=True, name_or_id=entity)
-                if response is None:
-                    module.fail_json(
-                        msg=f"Unable to find {entity_type} with name or id: {entity}"
-                    )
-                entity = response.get('id')
+            # object_ids is declared ``elements: str`` so ids arrive as strings.
+            # Values that are already ids must skip the name lookup: non-Gateway
+            # services do not implement the ``or__id`` filter it relies on.
+            object_id = _as_object_id(entity)
+            if object_id is None:
+                object_id = _resolve_object_id(module, assignment_type, lookup_path, entity)
 
-            if entity:
-                kwargs['object_id'] = entity
+            if object_id:
+                kwargs['object_id'] = object_id
 
             role_user_assignment = module.get_one('role_user_assignments', **{'data': kwargs})
             role_args['role_user_assignment'] = role_user_assignment
