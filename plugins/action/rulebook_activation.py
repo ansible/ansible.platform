@@ -111,8 +111,18 @@ class ActionModule(BaseResourceActionPlugin):
                 return self._handle_absent(manager, name, existing, result)
 
             if state in ("enabled", "disabled") and existing:
+                has_update_fields = self._has_activation_update_fields()
+                if has_update_fields and state == "enabled" and not existing.get("is_enabled"):
+                    # Keep the activation disabled until the requested configuration is saved.
+                    update_result = self._handle_create_or_update(manager, params, "disabled", name, new_name, existing, result)
+                    update_changed = update_result["changed"]
+                    updated_activation = {**existing, **update_result[self.MODULE_NAME]}
+                    result = self._handle_state_transition(manager, state, updated_activation, update_result)
+                    result["changed"] = update_changed or result["changed"]
+                    return result
+
                 state_result = self._handle_state_transition(manager, state, existing, result)
-                if self._has_activation_update_fields():
+                if has_update_fields:
                     state_changed = state_result.get("changed", False)
                     existing_after_state = dict(existing)
                     if state_changed:

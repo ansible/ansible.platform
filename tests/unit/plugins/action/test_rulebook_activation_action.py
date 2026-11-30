@@ -225,8 +225,8 @@ class TestRulebookActivationAction(unittest.TestCase):
         self.assertEqual(call_args[0][0], "POST")
         self.assertIn("enable", call_args[0][1])
 
-    def test_state_transition_applies_other_options_for_existing_activation(self):
-        """State changes and explicit activation options are both applied."""
+    def test_activation_options_are_applied_before_enabling(self):
+        """Save the requested configuration while the activation is disabled."""
         action = self._make_action()
         manager = self._make_manager(find_result={"id": 42, "name": "test-activation", "is_enabled": False})
 
@@ -246,7 +246,25 @@ class TestRulebookActivationAction(unittest.TestCase):
         self.assertTrue(result["changed"])
         manager.direct_request.assert_called_once()
         update_call = next(call for call in manager.execute.call_args_list if call.kwargs.get("operation") == "update")
-        self.assertTrue(update_call.kwargs["ansible_data"]["skip_audit_events"])
+        update_data = update_call.kwargs["ansible_data"]
+        self.assertEqual((update_data["skip_audit_events"], update_data["is_enabled"]), (True, False))
+        self.assertEqual(
+            [(call[0], call.kwargs.get("operation")) for call in manager.method_calls if call[0] in ("execute", "direct_request")],
+            [("execute", "find"), ("execute", "update"), ("direct_request", None)],
+        )
+
+    def test_invalid_activation_options_do_not_enable_existing_activation(self):
+        """A failed credential lookup prevents the state transition."""
+        action = self._make_action()
+        manager = self._make_manager(find_result={"id": 42, "name": "test-activation", "is_enabled": False})
+        manager.lookup_resource_id.side_effect = ValueError("Rule engine credential not found")
+        args = {"name": "test-activation", "state": "enabled", "rule_engine_credential": "missing"}
+
+        result = self._run_action(action, manager, args, provided_args=args)
+
+        self.assertTrue(result["failed"])
+        self.assertIn("Rule engine credential not found", result["msg"])
+        manager.direct_request.assert_not_called()
 
     def test_state_option_applies_other_options_without_transition(self):
         """Explicit options are updated even when the requested state is unchanged."""
