@@ -91,7 +91,23 @@ class TestRulebookActivationAction(unittest.TestCase):
         action = self._make_action()
         action._task.args = {"project": "project-name"}
 
-        self.assertTrue(action._has_activation_update_fields())
+        self.assertTrue(action._has_activation_update_fields({"project_name": {"aliases": ["project"]}}))
+
+    def test_state_task_applies_credential_and_token_aliases(self):
+        for alias, canonical, value in (("credentials", "eda_credentials", ["12"]), ("token", "awx_token_name", "23")):
+            with self.subTest(alias=alias):
+                action = self._make_action()
+                action._task.args = {"name": "test-activation", "state": "disabled", alias: value}
+                manager = self._make_manager(find_result={"id": 42, "name": "test-activation", "is_enabled": False})
+
+                with patch.object(ActionBase, "run", return_value={}), patch.object(action, "_get_or_spawn_manager", return_value=(manager, None)):
+                    result = action.run(task_vars={})
+
+                self.assertFalse(result["failed"])
+                self.assertTrue(result["changed"])
+                update_call = next(call for call in manager.execute.call_args_list if call.kwargs.get("operation") == "update")
+                self.assertEqual(update_call.kwargs["ansible_data"][canonical], value)
+                manager.direct_request.assert_not_called()
 
     def test_legacy_enabled_maps_to_state(self):
         action = self._make_action()

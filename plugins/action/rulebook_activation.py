@@ -111,7 +111,7 @@ class ActionModule(BaseResourceActionPlugin):
                 return self._handle_absent(manager, name, existing, result)
 
             if state in ("enabled", "disabled") and existing:
-                has_update_fields = self._has_activation_update_fields()
+                has_update_fields = self._has_activation_update_fields(prepared["argspec"]["argument_spec"])
                 if has_update_fields and state == "enabled" and not existing.get("is_enabled"):
                     # Keep the activation disabled until the requested configuration is saved.
                     update_result = self._handle_create_or_update(manager, params, "disabled", name, new_name, existing, result)
@@ -142,11 +142,12 @@ class ActionModule(BaseResourceActionPlugin):
 
         return result
 
-    def _has_activation_update_fields(self) -> bool:
+    def _has_activation_update_fields(self, argument_spec: dict) -> bool:
         """Return whether state was combined with explicit CRUD fields."""
         ignored = {"enabled", "name", "state", "restart"}
+        aliases = {alias: name for name, spec in argument_spec.items() for alias in spec.get("aliases", [])}
         for field in self._task.args:
-            runtime_field = self._LEGACY_REFERENCE_FIELDS.get(field, field)
+            runtime_field = aliases.get(field, self._LEGACY_REFERENCE_FIELDS.get(field, field))
             if runtime_field in _ANSIBLE_MODEL_FIELDS and runtime_field not in ignored:
                 return True
         return False
