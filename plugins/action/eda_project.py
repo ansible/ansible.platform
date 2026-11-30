@@ -179,12 +179,15 @@ class ActionModule(BaseResourceActionPlugin):
         manager = getattr(self, "_client", None)
         fk_fields = {
             "credential": ("eda-credentials", "eda"),
+            "signature_validation_credential": ("eda-credentials", "eda"),
         }
         for field, (endpoint, service) in fk_fields.items():
             desired_value = comparable_data.get(field)
             if desired_value is None or field not in current_data:
                 continue
-            current_value = current_data[field]
+            current_value = current_data.get("signature_validation_credential_id") if field == "signature_validation_credential" else None
+            if current_value is None:
+                current_value = current_data[field]
             desired_id = self._resolve_foreign_key(manager, endpoint, desired_value, service)
             current_id = self._resolve_foreign_key(manager, endpoint, current_value, service)
             if desired_id != current_id:
@@ -319,10 +322,15 @@ class ActionModule(BaseResourceActionPlugin):
             # updates, where the manager would otherwise not run the transform.
             for field, (endpoint, service) in {
                 "credential": ("eda-credentials", "eda"),
+                "signature_validation_credential": ("eda-credentials", "eda"),
             }.items():
                 value = validated_params.get(field)
                 if value is not None:
-                    self._resolve_foreign_key(manager, endpoint, value, service)
+                    credential_id = self._resolve_foreign_key(manager, endpoint, value, service)
+                    if self._task.check_mode and field == "signature_validation_credential" and str(value).strip().isdigit():
+                        credentials = manager.search_api(endpoint, query_params={"id": credential_id}, service=service)
+                        if not any(str(record.get("id")) == str(credential_id) for record in credentials.get("results", [])):
+                            raise AnsibleError("Signature validation credential ID %s was not found" % credential_id)
             if organization_supported and organization_name is not None:
                 self._resolve_foreign_key(manager, "organizations", organization_name, "eda")
 
