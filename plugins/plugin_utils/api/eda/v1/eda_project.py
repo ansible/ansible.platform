@@ -321,6 +321,13 @@ class EdaProjectTransformMixin_v1(BaseTransformMixin):
             "eda-credentials",
             "eda",
         )
+        signing_credential = api_data.get("signature_validation_credential")
+        signing_credential_id = api_data.get("signature_validation_credential_id")
+        if isinstance(signing_credential, dict):
+            signing_credential_id = signing_credential.get("id", signing_credential_id)
+        elif signing_credential_id is None and isinstance(signing_credential, int):
+            signing_credential_id = signing_credential
+        ansible_data["signature_validation_credential_id"] = signing_credential_id
         organization = _related_resource_name(manager, api_data, "organization_id", "organization", "organizations", "eda")
         if credential is not None:
             ansible_data["credential"] = credential

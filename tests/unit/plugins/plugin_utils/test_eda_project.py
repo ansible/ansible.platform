@@ -82,8 +82,14 @@ class TestEdaProjectTransform(unittest.TestCase):
         )
 
         self.assertEqual(project.signature_validation_credential, "Signing Credential")
+        self.assertEqual(project.signature_validation_credential_id, 43)
         self.assertEqual(project.scm_refspec, "+refs/heads/main:refs/remotes/origin/main")
         self.assertFalse(project.verify_ssl)
+
+    def test_from_api_preserves_signing_credential_id_with_numeric_display_name(self):
+        project = EdaProjectTransformMixin_v1.from_api({"name": "project", "signature_validation_credential": {"id": 37, "name": "36"}}, {"manager": None})
+
+        self.assertEqual((project.signature_validation_credential, project.signature_validation_credential_id), ("36", 37))
 
     def test_from_ansible_data_omits_organization_when_eda_config_endpoint_is_missing(self):
         manager = MagicMock()

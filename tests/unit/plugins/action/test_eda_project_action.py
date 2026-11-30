@@ -660,6 +660,30 @@ class TestEdaProjectAction(unittest.TestCase):
         self.assertTrue(result["failed"])
         self.assertIn("Authentication failed", result["msg"])
 
+    def test_signing_credential_comparison_uses_stored_id(self):
+        action = self._make_action()
+        current = {"signature_validation_credential": "36", "signature_validation_credential_id": 37}
+
+        self.assertTrue(action._should_update({"signature_validation_credential": "36"}, current))
+        self.assertFalse(action._should_update({"signature_validation_credential": "37"}, current))
+
+    def test_check_mode_validates_numeric_signing_credential(self):
+        params = {"name": "my-project", "signature_validation_credential": "43"}
+        for matches, failed in (([{"id": 43}], False), ([], True)):
+            with self.subTest(failed=failed):
+                action = self._make_action(check_mode=True)
+                manager = self._make_manager(find_result={"id": 100, "name": "my-project"})
+                manager.search_api.side_effect = None
+                manager.search_api.return_value = {"results": matches}
+
+                result = self._run_action(action, manager, params)
+
+                self.assertIs(result["failed"], failed)
+                if failed:
+                    self.assertIn("Signature validation credential ID 43 was not found", result["msg"])
+                manager.search_api.assert_called_once_with("eda-credentials", query_params={"id": 43}, service="eda")
+                manager.execute.assert_called_once_with(operation="find", module_name="eda_project", ansible_data={"name": "my-project"})
+
     def test_foreign_key_comparison_uses_canonical_ids(self):
         """Names and numeric ID strings identify the same related resources."""
         action = self._make_action()

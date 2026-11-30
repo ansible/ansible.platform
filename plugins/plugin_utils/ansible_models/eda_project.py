@@ -18,6 +18,7 @@ class AnsibleEdaProject:
     proxy: Optional[str] = None
     credential: Optional[str] = None
     signature_validation_credential: Optional[str] = None
+    signature_validation_credential_id: Optional[int] = None
     organization_name: Optional[str] = None
     scm_branch: Optional[str] = None
     scm_refspec: Optional[str] = None

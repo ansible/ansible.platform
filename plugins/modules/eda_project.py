@@ -217,5 +217,8 @@ eda_project:
     url:
       description: Git URL of the project.
       type: str
+    signature_validation_credential_id:
+      description: Numeric ID of the project's signature validation credential, if configured.
+      type: int
 ...
 """
