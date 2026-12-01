@@ -367,6 +367,55 @@ def test_filtered_search_uses_endpoint_agnostic_exact_queries():
     assert all("or__name" not in call["query_params"] for call in manager.calls)
 
 
+def test_global_role_definitions_are_non_restorable():
+    action = ActionModule.__new__(ActionModule)
+    action._prepare_action = Mock(
+        return_value={
+            "result": {},
+            "validated_params": {"role_definitions": ["all"]},
+            "manager": Mock(),
+        }
+    )
+    action._display = Mock()
+    action._build_name_cache = Mock(return_value={})
+
+    def export_resource(_manager, resource_type, *_args):
+        if resource_type != "role_definitions":
+            return []
+        return [
+            {
+                "name": "Platform Auditor",
+                "content_type": None,
+                "permissions": ["awx.view_inventory"],
+            },
+            {
+                "name": "Inventory Admin",
+                "content_type": "awx.inventory",
+                "permissions": ["awx.view_inventory"],
+            },
+        ]
+
+    action._export_resource_type = Mock(side_effect=export_resource)
+
+    result = action.run()
+
+    assert result["assets"]["role_definitions"] == [
+        {
+            "name": "Inventory Admin",
+            "content_type": "awx.inventory",
+            "permissions": ["awx.view_inventory"],
+        }
+    ]
+    assert result["non_restorable"]["role_definitions"] == [
+        {
+            "name": "Platform Auditor",
+            "content_type": None,
+            "permissions": ["awx.view_inventory"],
+            "non_restorable_reason": ("Global or system-managed role definitions have no content_type and are expected to exist in the target role catalog."),
+        }
+    ]
+
+
 def test_export_without_selection_returns_empty_assets():
     from ansible_collections.ansible.platform.plugins.action.export import ActionModule
 
