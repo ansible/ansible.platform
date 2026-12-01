@@ -6,7 +6,7 @@ bugfixes:
     looked the object up at ``api/gateway/v1/<plural>/`` and failed with ``HTTP Error 404: Not Found`` - for example
     ``api/gateway/v1/inventories/`` for an ``awx.inventory`` role and ``api/gateway/v1/jobtemplates/`` for an ``awx.jobtemplate`` role.
     Lookups now use the shared resource type map, so Controller, EDA and Hub resources resolve through their own APIs
-    (https://issues.redhat.com/browse/AAP-74089).
+    (https://issues.redhat.com/browse/AAP-103670).
   - >-
     role_user_assignment - skip the name lookup when an entry in ``object_ids`` is already a numeric id. Because ``object_ids`` is
     declared ``elements: str`` even numeric ids were sent through a name search that relies on the Gateway-only ``or__id`` filter.
