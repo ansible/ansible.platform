@@ -249,8 +249,10 @@ assets:
           organization: Default
 non_restorable:
     description:
-      - Resources excluded from assets because their secrets or token values are API-masked/write-only.
-      - Supply replacement secret values before importing these resources.
+      - Resources excluded from assets because their secrets or token values are API-masked/write-only,
+        or because they are global/system-managed role definitions without a content type.
+      - Supply replacement secret values before importing masked resources. Global/system-managed role
+        definitions are expected to already exist in the target role catalog.
       - Workflows with missing, unsupported, or unverifiable required references appear here with their visible nodes and a C(non_restorable_reason).
     returned: when any resource was excluded from assets and retained for inspection
     type: dict

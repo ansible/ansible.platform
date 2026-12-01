@@ -1,0 +1,3 @@
+---
+bugfixes:
+  - Export global and system-managed role definitions without a ``content_type`` as non-restorable metadata instead of emitting import-invalid assets.
