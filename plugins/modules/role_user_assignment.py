@@ -135,6 +135,66 @@ def _as_object_id(entity):
     return text if text.isdigit() else None
 
 
+def _lookup_named_resource(module, endpoint, name):
+    """Return exactly one resource from *endpoint* whose name equals *name*.
+
+    Pulp list endpoints return their rows under 'results' or 'data' and may
+    paginate, so they do not satisfy the count/results contract that
+    module.get_one() enforces.
+
+    Args:
+        module: (AAPModule) Ansible module instance.
+        endpoint: (str) API path to list.
+        name: (str) Exact resource name to match.
+
+    Returns:
+        dict: The single matching resource.
+    """
+    response = module.get_endpoint(endpoint, data={"name": name})
+    if response["status_code"] != 200:
+        module.fail_json(msg=f"Failed to look up resource '{name}' at {endpoint}: HTTP {response['status_code']}")
+
+    payload = response.get("json", {})
+    items = payload.get("results") or payload.get("data") or []
+    next_page = payload.get("next")
+    while next_page:
+        page_payload = module.make_request("GET", next_page).get("json", {})
+        items.extend(page_payload.get("results") or page_payload.get("data") or [])
+        next_page = page_payload.get("next")
+
+    matches = [item for item in items if item.get("name") == name]
+    if len(matches) != 1:
+        module.fail_json(msg=f"Expected exactly one resource named '{name}' at {endpoint}, got {len(matches)}.")
+    return matches[0]
+
+
+def _lookup_hub_object_id(module, lookup_path, name):
+    """Resolve a Hub (Pulp) resource name to the id the RBAC API expects.
+
+    Pulp objects carry a 'pulp_href' instead of a numeric 'id'; the UUID at
+    the end of that href is what the Gateway RBAC API stores as object_id.
+
+    Args:
+        module: (AAPModule) Ansible module instance.
+        lookup_path: (str) API path owning the resource.
+        name: (str) Name of the resource to resolve.
+
+    Returns:
+        str: The object id for the resolved resource.
+    """
+    item = _lookup_named_resource(module, lookup_path, name)
+    pulp_href = item.get("pulp_href", "")
+    uuid = pulp_href.rstrip("/").rsplit("/", 1)[-1] if pulp_href else ""
+    if not uuid:
+        module.fail_json(
+            msg=(
+                f"Hub resource '{name}' at {lookup_path} returned no 'pulp_href' field. "
+                "Cannot derive an object_id for role assignment."
+            )
+        )
+    return uuid
+
+
 def _resolve_object_id(module, assignment_type, lookup_path, name):
     """Resolve a resource name to the object id the RBAC API expects.
 
@@ -147,23 +207,16 @@ def _resolve_object_id(module, assignment_type, lookup_path, name):
     Returns:
         str|int: The object id for the resolved resource.
     """
+    # Hub types must be resolved before the generic lookup: a Pulp list
+    # response does not carry the count/results pair get_one() requires, so
+    # calling it first fails with "The endpoint did not provide count and
+    # results" and the pulp_href handling below is never reached.
+    if service_kind(assignment_type) == "hub":
+        return _lookup_hub_object_id(module, lookup_path, name)
+
     response = module.get_one(lookup_path, allow_none=True, name_or_id=name)
     if response is None:
         module.fail_json(msg=f"Unable to find {assignment_type} with name or id: {name}")
-
-    if service_kind(assignment_type) == "hub":
-        # Pulp-backed resources carry a pulp_href instead of a numeric id; the
-        # trailing UUID is what the Gateway RBAC API expects as object_id.
-        pulp_href = response.get("pulp_href", "")
-        uuid = pulp_href.rstrip("/").rsplit("/", 1)[-1] if pulp_href else ""
-        if not uuid:
-            module.fail_json(
-                msg=(
-                    f"Hub resource '{name}' at {lookup_path} returned no 'pulp_href' field. "
-                    "Cannot derive an object_id for role assignment."
-                )
-            )
-        return uuid
 
     return response.get('id')
 
