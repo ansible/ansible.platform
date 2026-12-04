@@ -63,7 +63,7 @@ class TestControllerProjectTransform(unittest.TestCase):
                 with self.subTest(operation=operation, enabled=enabled):
                     project = AnsibleControllerProject(name="proj", galaxy_update_on_launch=enabled)
                     api_data = transform.from_ansible_data(project, {"operation": operation})
-                    _, payload = build_endpoint_request(operations[operation], api_data, path_values={"id": 42})
+                    _request_path, payload = build_endpoint_request(operations[operation], api_data, path_values={"id": 42})
                     if enabled is None:
                         self.assertNotIn("galaxy_update_on_launch", payload)
                     else:
