@@ -127,7 +127,7 @@ jobs:
         run: sudo apt install make
 
       - name: Install python 3.11
-        uses: actions/setup-python@v4
+        uses: actions/setup-python@v7
         with:
           python-version: 3.11
 
@@ -181,7 +181,7 @@ jobs:
         run: sudo apt install make
 
       - name: Install python 3.11
-        uses: actions/setup-python@v4
+        uses: actions/setup-python@v7
         with:
           python-version: 3.11
 
