@@ -35,10 +35,21 @@ jobs:
           ref: ${{ github.event.pull_request.head.sha }}
           allow-unsafe-pr-checkout: true
 
+      - name: Generate a token
+        id: generate-token
+        uses: actions/create-github-app-token@v2
+        with:
+          app-id: ${{ vars.ANSIBLE_CICD_BOT_ORG_RW_TOKEN_APP_ID }}
+          private-key: ${{ secrets.ANSIBLE_CICD_BOT_ORG_RW_TOKEN_PRIVATE_KEY }}
+          owner: ansible-automation-platform
+          repositories: aap-gateway
+          permission-contents: read
+          permission-pull-requests: read
+
       - name: Checkout aap-gateway (use a branch is specified) and optionally DAB
         env:
           PR_BODY: ${{ github.event.pull_request.body }}
-          GH_TOKEN: ${{ secrets.AAP_GATEWAY_REPO_TOKEN }}
+          GH_TOKEN: ${{ steps.generate-token.outputs.token }}
           GH_WORKSPACE: ${{ github.workspace }}
         run: tools/scripts/get_aap_gateway_and_dab.py
         working-directory: ansible-platform
@@ -93,10 +104,21 @@ jobs:
           ref: ${{ github.event.pull_request.head.sha }}
           allow-unsafe-pr-checkout: true
 
+      - name: Generate a token
+        id: generate-token
+        uses: actions/create-github-app-token@v2
+        with:
+          app-id: ${{ vars.ANSIBLE_CICD_BOT_ORG_RW_TOKEN_APP_ID }}
+          private-key: ${{ secrets.ANSIBLE_CICD_BOT_ORG_RW_TOKEN_PRIVATE_KEY }}
+          owner: ansible-automation-platform
+          repositories: aap-gateway
+          permission-contents: read
+          permission-pull-requests: read
+
       - name: Checkout aap-gateway (use a branch is specified) and optionally DAB
         env:
           PR_BODY: ${{ github.event.pull_request.body }}
-          GH_TOKEN: ${{ secrets.AAP_GATEWAY_REPO_TOKEN }}
+          GH_TOKEN: ${{ steps.generate-token.outputs.token }}
           GH_WORKSPACE: ${{ github.workspace }}
         run: tools/scripts/get_aap_gateway_and_dab.py
         working-directory: ansible-platform
@@ -136,10 +158,21 @@ jobs:
           ref: ${{ github.event.pull_request.head.sha }}
           allow-unsafe-pr-checkout: true
 
+      - name: Generate a token
+        id: generate-token
+        uses: actions/create-github-app-token@v2
+        with:
+          app-id: ${{ vars.ANSIBLE_CICD_BOT_ORG_RW_TOKEN_APP_ID }}
+          private-key: ${{ secrets.ANSIBLE_CICD_BOT_ORG_RW_TOKEN_PRIVATE_KEY }}
+          owner: ansible-automation-platform
+          repositories: aap-gateway
+          permission-contents: read
+          permission-pull-requests: read
+
       - name: Checkout aap-gateway (use a branch is specified) and optionally DAB
         env:
           PR_BODY: ${{ github.event.pull_request.body }}
-          GH_TOKEN: ${{ secrets.AAP_GATEWAY_REPO_TOKEN }}
+          GH_TOKEN: ${{ steps.generate-token.outputs.token }}
           GH_WORKSPACE: ${{ github.workspace }}
         run: tools/scripts/get_aap_gateway_and_dab.py
         working-directory: ansible-platform
