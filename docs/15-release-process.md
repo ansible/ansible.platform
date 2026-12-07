@@ -4,11 +4,12 @@ This document describes the release process for the `ansible.platform`
 collection. Collection versions use the format:
 
 ```text
-<epoch>.<timestamp-in-seconds>
+YYYY.M.TIMESTAMP
 ```
 
-For example, `2027.3.1796638137` is release `2027.3` with Unix timestamp
-`1796638137`.
+`<YYYY.M>` is the lifecycle epoch identifier. `<TIMESTAMP>` is the Unix
+timestamp in seconds for the release. For example, `2027.3.1796638137` is
+release `2027.3` with Unix timestamp `1796638137`.
 
 ## Prerequisites
 
