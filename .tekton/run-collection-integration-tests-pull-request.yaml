@@ -53,8 +53,6 @@ spec:
       value: "{{revision}}"
     - name: pipeline-github-pr-number
       value: "{{pull_request_number}}"
-    - name: aap-version
-      value: "2.7-next"
     - name: oci-container-repo
       value: "quay.io/aap-ci/pipeline-artifacts/ansible/ansible-platform"
 
