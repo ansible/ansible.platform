@@ -50,20 +50,36 @@ from `2026.12` to `2027.3` follows these steps:
    Use the exact value expected by the integration-test pipeline, including a
    suffix such as `-next` when that is the appropriate test target.
 
-3. Set the `version` in `galaxy.yml` to the new epoch and release timestamp.
-
-4. Validate the branch and wait for the integration tests targeting the new
-   AAP baseline to pass.
-
-5. Create and publish the release tag:
+3. Determine the release version once and set `galaxy.yml` to that exact
+   value. Keep `RELEASE_VERSION` unchanged for the rest of the release.
 
    ```bash
    RELEASE_VERSION="2027.3.$(date +%s)"
-   # Edit galaxy.yml and set version: $RELEASE_VERSION before committing.
+   # Edit galaxy.yml and set version: $RELEASE_VERSION.
+   ```
+
+4. Commit the release candidate, including the Tekton changes:
+
+   ```bash
    git add galaxy.yml .tekton/run-collection-integration-tests-pull-request.yaml
    git commit -m "Release $RELEASE_VERSION"
-   git tag -a "$RELEASE_VERSION" -m "Release $RELEASE_VERSION"
+   ```
+
+5. Push the epoch branch before running remote validation:
+
+   ```bash
    git push -u origin 2027.3
+   ```
+
+6. Run the validation checks against the pushed release candidate. This
+   includes the collection integration tests and the EDA, AWX/Controller, and
+   Gateway/Jewel completeness pipelines. Do not create the tag until those
+   checks pass.
+
+7. Create and publish the release tag using the same `RELEASE_VERSION`:
+
+   ```bash
+   git tag -a "$RELEASE_VERSION" -m "Release $RELEASE_VERSION"
    git push origin "$RELEASE_VERSION"
    ```
 
@@ -101,16 +117,41 @@ against the existing epoch branch before the release tag is published.
 
 For a compatible release within an existing epoch:
 
-1. Check out the existing epoch branch, such as `2027.3`.
-2. Update `galaxy.yml` to the new `2027.3.<timestamp>` version.
-3. Run the validation checks and ensure the relevant CI tests pass.
-4. Create and push a tag using the Unix timestamp in seconds:
+1. Fast-forward the local epoch branch before editing it:
+
+   ```bash
+   git fetch origin
+   git switch 2027.3
+   git pull --ff-only origin 2027.3
+   ```
+
+2. Determine the release version once and set `galaxy.yml` to that exact
+   value. Keep `RELEASE_VERSION` unchanged for the rest of the release.
 
    ```bash
    RELEASE_VERSION="2027.3.$(date +%s)"
-   # Edit galaxy.yml and set version: $RELEASE_VERSION before committing.
+   # Edit galaxy.yml and set version: $RELEASE_VERSION.
+   ```
+
+3. Commit the release candidate:
+
+   ```bash
    git add galaxy.yml
    git commit -m "Release $RELEASE_VERSION"
+   ```
+
+4. Push the epoch branch before running remote validation:
+
+   ```bash
+   git push origin 2027.3
+   ```
+
+5. Run the collection and component completeness checks against the pushed
+   release candidate. Do not create the tag until those checks pass.
+
+6. Create and push the release tag using the same `RELEASE_VERSION`:
+
+   ```bash
    git tag -a "$RELEASE_VERSION" -m "Release $RELEASE_VERSION"
    git push origin "$RELEASE_VERSION"
    ```
@@ -120,31 +161,38 @@ release within an existing epoch.
 
 ## Release validation
 
-The release must be validated before the tag is published. At minimum:
+The release must be validated before the tag is published. Use the same
+`RELEASE_VERSION` generated before editing `galaxy.yml`:
 
 ```bash
 git diff --check
+grep -Fx "version: $RELEASE_VERSION" galaxy.yml
 python -m pytest tests/unit/ -v
 make collection-docs
 make collection-lint
 make collection-sanity
 ansible-galaxy collection build --force
+test -f "ansible-platform-${RELEASE_VERSION}.tar.gz"
 ```
 
 Also verify that:
 
 - `galaxy.yml` contains the exact version intended for the release.
 - The generated collection archive has the same version in its filename.
-- The tag points to the commit containing that `galaxy.yml` version.
+- The release candidate was pushed before remote validation ran.
 - For a new epoch, `.tekton/run-collection-integration-tests-pull-request.yaml`
   targets the correct base AAP version and its integration tests pass.
 - The EDA, AWX/Controller, and Gateway/Jewel completeness checks pass against
   the correct `ansible.platform` epoch branch.
-- The released collection can be installed from the generated archive.
+- The tag points to the commit containing that `galaxy.yml` version.
 
-After publishing, confirm the tag and package metadata agree:
+After the tag is pushed, publish `ansible-platform-${RELEASE_VERSION}.tar.gz`
+to the configured collection distribution service. Then install the
+collection by name from that service and verify that the served version is the
+release version:
 
 ```bash
-git show "$RELEASE_VERSION:galaxy.yml" | grep '^version:'
-ansible-galaxy collection install ansible-platform-"$RELEASE_VERSION".tar.gz --force
+ansible-galaxy collection install ansible.platform --force
+INSTALLED_VERSION="$(ansible-galaxy collection list ansible.platform | awk '$1 == "ansible.platform" { print $2; exit }')"
+test "$INSTALLED_VERSION" = "$RELEASE_VERSION"
 ```
