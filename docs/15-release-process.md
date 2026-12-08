@@ -165,6 +165,12 @@ release within an existing epoch.
 
 ## Prepare the changelog
 
+Before the first generated release on a branch, copy the hand-maintained
+`CHANGELOG.rst` to `changelogs/legacy.rst` if the archive doesn't already
+exist. The generator rewrites `CHANGELOG.rst` from YAML and fragments, which
+do not contain entries such as `v2.7.20260313`. Keep the archive in the
+release candidate and retain it for future releases.
+
 Run `antsibull-changelog lint`, then run
 `antsibull-changelog release --version "$RELEASE_VERSION"`.
 Review the generated release entry and check that fragments for included changes
@@ -176,17 +182,17 @@ From a clean checkout of `CANDIDATE_COMMIT`, use the same `RELEASE_VERSION`
 you set in `galaxy.yml`:
 
 ```bash
-git diff --check
-grep -Fx "version: $RELEASE_VERSION" galaxy.yml
-python -m pytest tests/unit/ -v
-make collection-docs
-make collection-lint
-make collection-sanity
-ansible-galaxy collection build --force
+git diff --check &&
+grep -Fx "version: $RELEASE_VERSION" galaxy.yml &&
+python -m pytest tests/unit/ -v &&
+make collection-docs &&
+make collection-lint &&
+make collection-sanity &&
+ansible-galaxy collection build --force &&
 test -f "ansible-platform-${RELEASE_VERSION}.tar.gz"
 ```
 
-Also verify that:
+Proceed only if the command sequence succeeds. Also verify that:
 
 - `galaxy.yml` contains the exact version intended for the release.
 - The generated collection archive has the same version in its filename.
