@@ -70,6 +70,45 @@ class TestMergeManagerEnvironment(unittest.TestCase):
         env = ProcessManager.merge_manager_environment(self._config())
         self.assertEqual(env["REQUESTS_CA_BUNDLE"], "/tmp/legacy-ca.pem")
 
+    @patch.dict("os.environ", {}, clear=True)
+    def test_tunnel_proxy_sets_proxy_environment(self):
+        env = ProcessManager.merge_manager_environment(
+            self._config(proxy_url="http://127.0.0.1:41234"),
+        )
+        for name in ("HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy"):
+            self.assertEqual(env[name], "http://127.0.0.1:41234")
+
+    @patch.dict("os.environ", {"HTTPS_PROXY": "http://corp-proxy:8080"}, clear=True)
+    def test_tunnel_proxy_overrides_inherited_proxy(self):
+        # An inherited corporate proxy would otherwise swallow the request and
+        # bypass the tunnel entirely.
+        env = ProcessManager.merge_manager_environment(
+            self._config(proxy_url="http://127.0.0.1:41234"),
+        )
+        self.assertEqual(env["HTTPS_PROXY"], "http://127.0.0.1:41234")
+
+    @patch.dict("os.environ", {}, clear=True)
+    def test_tunnel_proxy_overrides_task_env_proxy(self):
+        env = ProcessManager.merge_manager_environment(
+            self._config(proxy_url="http://127.0.0.1:41234"),
+            task_env={"HTTPS_PROXY": "http://task-proxy:8080"},
+        )
+        self.assertEqual(env["HTTPS_PROXY"], "http://127.0.0.1:41234")
+
+    @patch.dict("os.environ", {"NO_PROXY": "gw.example,localhost"}, clear=True)
+    def test_tunnel_proxy_clears_no_proxy(self):
+        env = ProcessManager.merge_manager_environment(
+            self._config(proxy_url="http://127.0.0.1:41234"),
+        )
+        self.assertEqual(env["NO_PROXY"], "")
+        self.assertEqual(env["no_proxy"], "")
+
+    @patch.dict("os.environ", {"HTTPS_PROXY": "http://corp-proxy:8080"}, clear=True)
+    def test_proxy_environment_untouched_without_tunnel(self):
+        env = ProcessManager.merge_manager_environment(self._config())
+        self.assertEqual(env["HTTPS_PROXY"], "http://corp-proxy:8080")
+        self.assertNotIn("HTTP_PROXY", env)
+
 
 if __name__ == "__main__":
     unittest.main()

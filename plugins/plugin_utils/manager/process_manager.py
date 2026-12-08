@@ -342,6 +342,10 @@ class ProcessManager:
         2. Task/play ``environment:`` block (``task_env``)
         3. Inventory ``aap_ca_bundle`` / aliases when ``verify_ssl`` is enabled
         4. Deprecated ``SSL_CERT_FILE`` → ``REQUESTS_CA_BUNDLE`` shim
+
+        ``HTTPS_PROXY``/``HTTP_PROXY`` are set from the SSH tunnel when the
+        connection plugin enabled one, and always win over inherited or
+        task-level values; ``NO_PROXY`` is cleared so nothing can bypass it.
         """
         env = os.environ.copy()
         shell_had_requests_ca = "REQUESTS_CA_BUNDLE" in os.environ
@@ -365,6 +369,20 @@ class ProcessManager:
                 "Please set REQUESTS_CA_BUNDLE directly in your environment block. "
                 "SSL_CERT_FILE support will be removed in a future release."
             )
+
+        # SSH tunnel (connection plugin): a local CONNECT proxy carries Gateway
+        # traffic. It must win over any inherited proxy setting, otherwise the
+        # tunnel is silently bypassed, and ``no_proxy`` must be cleared for the
+        # same reason. This is where both connection modes converge before the
+        # manager subprocess builds its transport, so setting it here covers
+        # requests-based PlatformService and DirectHTTPClient alike.
+        proxy_url = getattr(gateway_config, "proxy_url", None)
+        if proxy_url:
+            for name in ("HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy"):
+                env[name] = proxy_url
+            for name in ("NO_PROXY", "no_proxy"):
+                env[name] = ""
+            logger.debug("Applied tunnel proxy to manager subprocess environment: %s", proxy_url)
 
         return env
 
