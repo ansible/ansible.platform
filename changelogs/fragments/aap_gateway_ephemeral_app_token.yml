@@ -1,0 +1,7 @@
+---
+trivial:
+  - >-
+    integration workflows - mint a short-lived GitHub App installation token for the ``aap-gateway`` checkout instead of the
+    long-lived classic PAT in ``secrets.AAP_GATEWAY_REPO_TOKEN``, which the ``ansible-automation-platform`` org no longer accepts.
+    CI-only change with no effect on the collection.
+...
