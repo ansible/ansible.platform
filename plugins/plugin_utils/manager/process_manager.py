@@ -40,6 +40,23 @@ class ProcessConnectionInfo:
     authkey_b64: str
 
 
+def _tunnel_args_fingerprint(args):
+    """Tokenise tunnel ssh args for the identity hash.
+
+    Falls back to the raw string when it cannot be split, so an unparseable
+    spec still hashes deterministically instead of exploding spawn.
+    """
+    import json as _json
+    import shlex as _shlex
+
+    if not args:
+        return ""
+    try:
+        return _json.dumps(_shlex.split(str(args)))
+    except ValueError:
+        return str(args)
+
+
 class ProcessManager:
     """
     Generic process manager for spawning and managing manager processes.
@@ -137,8 +154,10 @@ class ProcessManager:
             # A tunnel-enabled manager must never be reused by, or adopted from,
             # a connection that expects a direct one: the proxy is fixed at spawn
             # time and cannot be changed in a running process.
+            # The args are tokenised before hashing so equivalent specs with
+            # different spacing still match, without touching the stored string.
             f"{env.get('ANSIBLE_PLATFORM_TUNNEL_SSH_HOST') or ''}:"
-            f"{env.get('ANSIBLE_PLATFORM_TUNNEL_SSH_ARGS') or ''}"
+            f"{_tunnel_args_fingerprint(env.get('ANSIBLE_PLATFORM_TUNNEL_SSH_ARGS'))}"
         )
         return hashlib.sha256(identity.encode("utf-8")).hexdigest()[:8]
 

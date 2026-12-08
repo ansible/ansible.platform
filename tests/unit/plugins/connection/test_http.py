@@ -479,8 +479,25 @@ def test_tunnel_enabled_records_spec_for_the_manager():
 
     assert not hasattr(http_module, "PlatformTunnel")
     assert gateway_config.tunnel_ssh_host == "jump.example.com"
-    # Normalised so the spec hashes identically regardless of spacing.
-    assert gateway_config.tunnel_ssh_args == "-o BatchMode=yes -i /k"
+    # Stored verbatim (outer whitespace stripped): quoting must survive intact
+    # for the manager's shlex.split, e.g. an ssh -W ProxyCommand.
+    assert gateway_config.tunnel_ssh_args == "-o  BatchMode=yes   -i /k"
+
+
+def test_tunnel_ssh_args_quoting_survives_storage():
+    conn = _make_connection()
+    gateway_config = _make_gateway_config()
+    args = '-o "ProxyCommand=ssh -W %h:%p jump.example.com" -i /key'
+    options = {"tunnel": True, "tunnel_ssh_host": None, "tunnel_ssh_args": args}
+
+    with patch.object(conn, "get_option", side_effect=options.get):
+        conn._apply_tunnel_spec(gateway_config)
+
+    assert gateway_config.tunnel_ssh_args == args
+    import shlex
+
+    tokens = shlex.split(gateway_config.tunnel_ssh_args)
+    assert tokens == ["-o", "ProxyCommand=ssh -W %h:%p jump.example.com", "-i", "/key"]
 
 
 def test_tunnel_host_defaults_to_gateway_hostname():

@@ -130,7 +130,6 @@ class Connection(ConnectionBase):
         """
         if not self._option("tunnel", False):
             return
-        import shlex
         from urllib.parse import urlsplit
 
         parsed = urlsplit(gateway_config.base_url)
@@ -140,10 +139,11 @@ class Connection(ConnectionBase):
         ssh_args_opt = self._option("tunnel_ssh_args", "") or ""
         if not isinstance(ssh_args_opt, str):
             ssh_args_opt = str(ssh_args_opt)
-        # Normalised through a list round-trip so the spec hashes identically
-        # however the user spaced it in inventory.
+        # Stored verbatim: any list round-trip here would destroy the quoting
+        # the user wrote (e.g. -o "ProxyCommand=ssh -W %h:%p jump"), and the
+        # manager's own shlex.split needs the quotes intact to tokenise it.
         gateway_config.tunnel_ssh_host = str(ssh_host)
-        gateway_config.tunnel_ssh_args = " ".join(shlex.split(ssh_args_opt))
+        gateway_config.tunnel_ssh_args = ssh_args_opt.strip() or None
         logger.info(
             "Platform tunnel requested: %s:%s via ssh %s",
             parsed.hostname,

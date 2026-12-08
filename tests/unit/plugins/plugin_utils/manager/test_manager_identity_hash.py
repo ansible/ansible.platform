@@ -158,6 +158,19 @@ class TestManagerIdentityHash(unittest.TestCase):
             ProcessManager.manager_identity_hash(self._config(**args)),
         )
 
+    def test_equivalent_quoting_hashes_identically(self):
+        """Spacing and quoting style must not change the identity."""
+        compact = ProcessManager.manager_identity_hash(self._config(tunnel_ssh_host="jump.example.com", tunnel_ssh_args="-o BatchMode=yes -i /k"))
+        spaced = ProcessManager.manager_identity_hash(self._config(tunnel_ssh_host="jump.example.com", tunnel_ssh_args="  -o   BatchMode=yes   -i   /k  "))
+        quoted = ProcessManager.manager_identity_hash(
+            self._config(
+                tunnel_ssh_host="jump.example.com",
+                tunnel_ssh_args='-o "ProxyCommand=ssh -W %h:%p j" -o BatchMode=yes',
+            )
+        )
+        self.assertEqual(compact, spaced)
+        self.assertNotEqual(compact, quoted)
+
     def test_toggling_tunnel_yields_distinct_socket_paths(self):
         """Both transitions land on a fresh manager instead of a stale one."""
         with tempfile.TemporaryDirectory() as tmp:
