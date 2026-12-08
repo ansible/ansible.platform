@@ -178,8 +178,9 @@ were removed.
 
 ## Release validation
 
-From a clean checkout of `CANDIDATE_COMMIT`, use the same `RELEASE_VERSION`
-you set in `galaxy.yml`:
+Check out `CANDIDATE_COMMIT` into a clean `ansible_collections/ansible/platform`
+directory, matching the unit-test CI layout. Run the following commands from
+that directory using the same `RELEASE_VERSION` you set in `galaxy.yml`:
 
 ```bash
 git diff --check &&
