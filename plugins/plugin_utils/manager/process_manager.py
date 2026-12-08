@@ -24,6 +24,12 @@ logger = logging.getLogger(__name__)
 # Manager imports can take longer on cold or heavily loaded CI workers.
 DEFAULT_STARTUP_MAX_WAIT = 150  # 15 seconds in 0.1-second intervals
 
+# Manager-subprocess variables that carry an SSH tunnel specification.
+_TUNNEL_ENV_VARS = (
+    "ANSIBLE_PLATFORM_TUNNEL_SSH_HOST",
+    "ANSIBLE_PLATFORM_TUNNEL_SSH_ARGS",
+)
+
 
 @dataclass
 class ProcessConnectionInfo:
@@ -127,7 +133,12 @@ class ProcessManager:
             f"{effective_ca_bundle}:"
             f"{1 if gateway_config.verify_ssl else 0}:"
             f"{gateway_config.max_retries!r}:"
-            f"{gateway_config.retry_backoff_factor!r}"
+            f"{gateway_config.retry_backoff_factor!r}:"
+            # A tunnel-enabled manager must never be reused by, or adopted from,
+            # a connection that expects a direct one: the proxy is fixed at spawn
+            # time and cannot be changed in a running process.
+            f"{env.get('ANSIBLE_PLATFORM_TUNNEL_SSH_HOST') or ''}:"
+            f"{env.get('ANSIBLE_PLATFORM_TUNNEL_SSH_ARGS') or ''}"
         )
         return hashlib.sha256(identity.encode("utf-8")).hexdigest()[:8]
 
@@ -343,9 +354,10 @@ class ProcessManager:
         3. Inventory ``aap_ca_bundle`` / aliases when ``verify_ssl`` is enabled
         4. Deprecated ``SSL_CERT_FILE`` → ``REQUESTS_CA_BUNDLE`` shim
 
-        ``HTTPS_PROXY``/``HTTP_PROXY`` are set from the SSH tunnel when the
-        connection plugin enabled one, and always win over inherited or
-        task-level values; ``NO_PROXY`` is cleared so nothing can bypass it.
+        When the connection plugin enabled an SSH tunnel, the tunnel
+        specification is passed through so the manager process can open the
+        listener itself. No proxy address is forwarded, because a reused manager
+        would otherwise inherit a port whose listener had already closed.
         """
         env = os.environ.copy()
         shell_had_requests_ca = "REQUESTS_CA_BUNDLE" in os.environ
@@ -370,19 +382,23 @@ class ProcessManager:
                 "SSL_CERT_FILE support will be removed in a future release."
             )
 
-        # SSH tunnel (connection plugin): a local CONNECT proxy carries Gateway
-        # traffic. It must win over any inherited proxy setting, otherwise the
-        # tunnel is silently bypassed, and ``no_proxy`` must be cleared for the
-        # same reason. This is where both connection modes converge before the
-        # manager subprocess builds its transport, so setting it here covers
-        # requests-based PlatformService and DirectHTTPClient alike.
-        proxy_url = getattr(gateway_config, "proxy_url", None)
-        if proxy_url:
-            for name in ("HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy"):
-                env[name] = proxy_url
-            for name in ("NO_PROXY", "no_proxy"):
-                env[name] = ""
-            logger.debug("Applied tunnel proxy to manager subprocess environment: %s", proxy_url)
+        # SSH tunnel (connection plugin). Only the *specification* crosses the
+        # process boundary, never a bound proxy: the manager owns the local
+        # listener so the proxy lives exactly as long as the manager, which
+        # outlives the connection that requested it. A port handed to a reused
+        # manager would point at a listener that no longer exists.
+        #
+        # Cleared unconditionally first so an inherited value from some parent
+        # run cannot silently enable (or redirect) a tunnel.
+        for name in _TUNNEL_ENV_VARS:
+            env.pop(name, None)
+        tunnel_ssh_host = getattr(gateway_config, "tunnel_ssh_host", None)
+        if tunnel_ssh_host:
+            env["ANSIBLE_PLATFORM_TUNNEL_SSH_HOST"] = str(tunnel_ssh_host)
+            tunnel_ssh_args = getattr(gateway_config, "tunnel_ssh_args", None)
+            if tunnel_ssh_args:
+                env["ANSIBLE_PLATFORM_TUNNEL_SSH_ARGS"] = str(tunnel_ssh_args)
+            logger.debug("Manager subprocess will open an SSH tunnel via %s", tunnel_ssh_host)
 
         return env
 

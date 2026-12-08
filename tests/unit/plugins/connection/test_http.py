@@ -449,36 +449,53 @@ def test_spawn_ephemeral_uses_sha256_for_host_hash():
 # ---- SSH tunnel option ----
 
 
-def test_tunnel_off_by_default_leaves_proxy_unset():
-    """Without the option, no tunnel is started and the config is untouched."""
+def test_tunnel_off_by_default_leaves_spec_unset():
+    """Without the option the config carries no tunnel spec and nothing is started."""
     conn = _make_connection()
     gateway_config = _make_gateway_config()
 
     with patch.object(conn, "get_option", side_effect=_option_stub_with_persistent(False)):
-        conn._ensure_tunnel(gateway_config)
+        conn._apply_tunnel_spec(gateway_config)
 
-    assert conn._tunnel is None
-    assert gateway_config.proxy_url is None
+    assert gateway_config.tunnel_ssh_host is None
+    assert gateway_config.tunnel_ssh_args is None
 
 
-def test_tunnel_enabled_starts_tunnel_and_publishes_proxy():
-    """With the option on, the plugin publishes the proxy for the manager subprocess."""
+def test_tunnel_enabled_records_spec_for_the_manager():
+    """With the option on, the plugin hands the manager a spec, not a bound port.
+
+    The listener lives in the manager because the manager outlives this
+    connection; a port bound here would be dead by the manager's next request.
+    """
     conn = _make_connection()
     gateway_config = _make_gateway_config()
-    fake_tunnel = MagicMock()
-    fake_tunnel.proxy_url = "http://127.0.0.1:1234"
-    fake_tunnel.ssh_host = "gw.example.com"
+    options = {"tunnel": True, "tunnel_ssh_host": "jump.example.com", "tunnel_ssh_args": "  -o  BatchMode=yes   -i /k  "}
 
-    options = {"tunnel": True, "tunnel_ssh_host": "gw.example.com", "tunnel_ssh_args": ""}
+    with patch.object(conn, "get_option", side_effect=options.get):
+        conn._apply_tunnel_spec(gateway_config)
 
-    with patch(HTTP_MODULE + ".PlatformTunnel", return_value=fake_tunnel) as ctor:
-        with patch.object(conn, "get_option", side_effect=options.get):
-            conn._ensure_tunnel(gateway_config)
+    # The plugin must not own a listener: no tunnel class is even imported here.
+    import ansible_collections.ansible.platform.plugins.connection.http as http_module
 
-    ctor.assert_called_once()
-    kwargs = ctor.call_args.kwargs
-    assert kwargs["host"] == "example.com"
-    assert kwargs["port"] == 443
-    assert kwargs["ssh_host"] == "gw.example.com"
-    fake_tunnel.start.assert_called_once()
-    assert gateway_config.proxy_url == "http://127.0.0.1:1234"
+    assert not hasattr(http_module, "PlatformTunnel")
+    assert gateway_config.tunnel_ssh_host == "jump.example.com"
+    # Normalised so the spec hashes identically regardless of spacing.
+    assert gateway_config.tunnel_ssh_args == "-o BatchMode=yes -i /k"
+
+
+def test_tunnel_host_defaults_to_gateway_hostname():
+    """An unset tunnel_ssh_host falls back to the Gateway host."""
+    conn = _make_connection()
+    gateway_config = _make_gateway_config()
+    options = {"tunnel": True, "tunnel_ssh_host": None, "tunnel_ssh_args": ""}
+
+    with patch.object(conn, "get_option", side_effect=options.get):
+        conn._apply_tunnel_spec(gateway_config)
+
+    assert gateway_config.tunnel_ssh_host == "example.com"
+
+
+def test_connection_close_does_not_touch_the_tunnel():
+    """close() must leave the tunnel alone: the manager owns it and still needs it."""
+    conn = _make_connection()
+    conn.close()  # Must not raise and must not stop anything.

@@ -71,43 +71,37 @@ class TestMergeManagerEnvironment(unittest.TestCase):
         self.assertEqual(env["REQUESTS_CA_BUNDLE"], "/tmp/legacy-ca.pem")
 
     @patch.dict("os.environ", {}, clear=True)
-    def test_tunnel_proxy_sets_proxy_environment(self):
-        env = ProcessManager.merge_manager_environment(
-            self._config(proxy_url="http://127.0.0.1:41234"),
-        )
-        for name in ("HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy"):
-            self.assertEqual(env[name], "http://127.0.0.1:41234")
-
-    @patch.dict("os.environ", {"HTTPS_PROXY": "http://corp-proxy:8080"}, clear=True)
-    def test_tunnel_proxy_overrides_inherited_proxy(self):
-        # An inherited corporate proxy would otherwise swallow the request and
-        # bypass the tunnel entirely.
-        env = ProcessManager.merge_manager_environment(
-            self._config(proxy_url="http://127.0.0.1:41234"),
-        )
-        self.assertEqual(env["HTTPS_PROXY"], "http://127.0.0.1:41234")
-
-    @patch.dict("os.environ", {}, clear=True)
-    def test_tunnel_proxy_overrides_task_env_proxy(self):
-        env = ProcessManager.merge_manager_environment(
-            self._config(proxy_url="http://127.0.0.1:41234"),
-            task_env={"HTTPS_PROXY": "http://task-proxy:8080"},
-        )
-        self.assertEqual(env["HTTPS_PROXY"], "http://127.0.0.1:41234")
-
-    @patch.dict("os.environ", {"NO_PROXY": "gw.example,localhost"}, clear=True)
-    def test_tunnel_proxy_clears_no_proxy(self):
-        env = ProcessManager.merge_manager_environment(
-            self._config(proxy_url="http://127.0.0.1:41234"),
-        )
-        self.assertEqual(env["NO_PROXY"], "")
-        self.assertEqual(env["no_proxy"], "")
-
     @patch.dict("os.environ", {"HTTPS_PROXY": "http://corp-proxy:8080"}, clear=True)
     def test_proxy_environment_untouched_without_tunnel(self):
         env = ProcessManager.merge_manager_environment(self._config())
         self.assertEqual(env["HTTPS_PROXY"], "http://corp-proxy:8080")
         self.assertNotIn("HTTP_PROXY", env)
+
+    @patch.dict("os.environ", {}, clear=True)
+    def test_tunnel_spec_is_forwarded_to_the_manager(self):
+        """Only the spec crosses the boundary; the manager opens the listener."""
+        env = ProcessManager.merge_manager_environment(
+            self._config(tunnel_ssh_host="jump.example.com", tunnel_ssh_args="-o BatchMode=yes"),
+        )
+        self.assertEqual(env["ANSIBLE_PLATFORM_TUNNEL_SSH_HOST"], "jump.example.com")
+        self.assertEqual(env["ANSIBLE_PLATFORM_TUNNEL_SSH_ARGS"], "-o BatchMode=yes")
+
+    @patch.dict("os.environ", {}, clear=True)
+    def test_no_tunnel_leaves_no_spec(self):
+        env = ProcessManager.merge_manager_environment(self._config())
+        self.assertNotIn("ANSIBLE_PLATFORM_TUNNEL_SSH_HOST", env)
+        self.assertNotIn("ANSIBLE_PLATFORM_TUNNEL_SSH_ARGS", env)
+
+    @patch.dict(
+        "os.environ",
+        {"ANSIBLE_PLATFORM_TUNNEL_SSH_HOST": "leaked.example.com", "ANSIBLE_PLATFORM_TUNNEL_SSH_ARGS": "-o StrictHostKeyChecking=no"},
+        clear=True,
+    )
+    def test_inherited_tunnel_spec_is_cleared_when_disabled(self):
+        """A spec inherited from a parent run must not silently enable a tunnel."""
+        env = ProcessManager.merge_manager_environment(self._config())
+        self.assertNotIn("ANSIBLE_PLATFORM_TUNNEL_SSH_HOST", env)
+        self.assertNotIn("ANSIBLE_PLATFORM_TUNNEL_SSH_ARGS", env)
 
 
 if __name__ == "__main__":

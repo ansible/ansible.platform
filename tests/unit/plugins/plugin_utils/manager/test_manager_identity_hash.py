@@ -135,6 +135,47 @@ class TestManagerIdentityHash(unittest.TestCase):
         without_task = ProcessManager.manager_identity_hash(self._config(ca_bundle="/inventory-ca.pem"))
         self.assertEqual(with_task, without_task)
 
+    def test_tunnel_spec_changes_identity(self):
+        """A tunnel manager must not be reused by a connection that wants a direct one.
+
+        The proxy is fixed when the manager starts and cannot be changed in a
+        running process, so the two must resolve to different socket paths.
+        """
+        direct = ProcessManager.manager_identity_hash(self._config())
+        tunnel = ProcessManager.manager_identity_hash(self._config(tunnel_ssh_host="jump.example.com"))
+        self.assertNotEqual(direct, tunnel)
+
+    def test_different_tunnel_destinations_differ(self):
+        one = ProcessManager.manager_identity_hash(self._config(tunnel_ssh_host="jump-a.example.com"))
+        two = ProcessManager.manager_identity_hash(self._config(tunnel_ssh_host="jump-b.example.com"))
+        self.assertNotEqual(one, two)
+
+    def test_identical_tunnel_spec_still_reuses_manager(self):
+        """Persistence must survive: the same spec has to hash the same."""
+        args = {"tunnel_ssh_host": "jump.example.com", "tunnel_ssh_args": "-o BatchMode=yes"}
+        self.assertEqual(
+            ProcessManager.manager_identity_hash(self._config(**args)),
+            ProcessManager.manager_identity_hash(self._config(**args)),
+        )
+
+    def test_toggling_tunnel_yields_distinct_socket_paths(self):
+        """Both transitions land on a fresh manager instead of a stale one."""
+        with tempfile.TemporaryDirectory() as tmp:
+            paths = []
+            for host in (None, "jump.example.com", None):
+                paths.append(
+                    str(
+                        ProcessManager.generate_connection_info(
+                            identifier="gw",
+                            socket_dir=Path(tmp),
+                            gateway_config=self._config(tunnel_ssh_host=host),
+                        ).socket_path
+                    )
+                )
+        self.assertNotEqual(paths[0], paths[1])  # off -> on
+        self.assertNotEqual(paths[1], paths[2])  # on -> off
+        self.assertEqual(paths[0], paths[2])  # same spec reuses the same manager
+
 
 if __name__ == "__main__":
     unittest.main()
