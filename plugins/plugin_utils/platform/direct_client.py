@@ -76,6 +76,21 @@ class DirectHTTPClient(BaseAPIClient):
         # Initialize session using Ansible's Request (like current collection)
         # This is more compatible with Ansible worker processes
         tls_kwargs = self._ansible_tls_kwargs()
+
+        # Tunnel plumbing from the connection plugin: this process exists only to
+        # talk to the Gateway, so pointing urllib at the local proxy here is
+        # contained.  The URL keeps its real FQDN, so TLS validation is unchanged.
+        proxy_url = getattr(config, "proxy_url", None)
+        if proxy_url:
+            import os as _os
+
+            _os.environ["HTTPS_PROXY"] = proxy_url
+            _os.environ["HTTP_PROXY"] = proxy_url
+            # An inherited no_proxy could otherwise bypass the tunnel entirely.
+            _os.environ["NO_PROXY"] = ""
+            _os.environ["no_proxy"] = ""
+            logger.info("DirectHTTPClient: routing Gateway traffic through %s", proxy_url)
+
         self.session = Request(
             cookies=CookieJar(),
             validate_certs=tls_kwargs["validate_certs"],

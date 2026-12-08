@@ -52,6 +52,9 @@ class GatewayConfig:
     idle_timeout: float = 3600.0
     max_retries: Optional[int] = None
     retry_backoff_factor: Optional[int] = None
+    # Set by the connection plugin when it is carrying this client's traffic
+    # through a tunnel.  None means "connect directly, as before".
+    proxy_url: Optional[str] = None
 
     def __post_init__(self):
         """Normalize the URL and validate optional retry settings."""

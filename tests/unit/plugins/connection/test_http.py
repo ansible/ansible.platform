@@ -27,6 +27,8 @@ from unittest.mock import MagicMock, patch
 from ansible_collections.ansible.platform.plugins.connection.http import Connection
 from ansible_collections.ansible.platform.plugins.plugin_utils.platform.config import GatewayConfig
 
+HTTP_MODULE = "ansible_collections.ansible.platform.plugins.connection.http"
+
 
 def _make_connection():
     """Create a Connection instance with minimal mocks for testing get_client().
@@ -41,6 +43,22 @@ def _make_connection():
     conn = Connection(play_context, new_stdin)
     conn._connected = True
     return conn
+
+
+def _option_stub_with_persistent(value):
+    """get_option stub for tests that only care about 'persistent'.
+
+    Returns ``value`` for every option, as the previous blanket stub did, except
+    the tunnel options: those must stay off, or get_client() opens an SSH tunnel
+    the test never asked for.
+    """
+
+    tunnel_defaults = {"tunnel": False, "tunnel_ssh_host": None, "tunnel_ssh_args": ""}
+
+    def _get(name):
+        return tunnel_defaults[name] if name in tunnel_defaults else value
+
+    return _get
 
 
 def _make_gateway_config():
@@ -79,7 +97,7 @@ def test_get_client_persistent_option_true_routes_to_persistent():
     mock_direct = MagicMock()
     mock_persistent = MagicMock(return_value=(mock_client, mock_facts))
 
-    with patch.object(conn, "get_option", return_value=True):
+    with patch.object(conn, "get_option", side_effect=_option_stub_with_persistent(True)):
         with patch.object(conn, "_get_direct_client", mock_direct):
             with patch.object(conn, "_get_persistent_client", mock_persistent):
                 client, facts = conn.get_client(task_vars, gateway_config)
@@ -230,7 +248,7 @@ def test_get_client_persistent_returns_client_and_facts():
     mock_client = MagicMock()
     facts_dict = {"platform_manager_socket": "/tmp/sock", "platform_manager_authkey": "b64key"}
 
-    with patch.object(conn, "get_option", return_value=True):
+    with patch.object(conn, "get_option", side_effect=_option_stub_with_persistent(True)):
         with patch.object(conn, "_get_direct_client", MagicMock()):
             with patch.object(conn, "_get_persistent_client", MagicMock(return_value=(mock_client, facts_dict))):
                 client, facts = conn.get_client(task_vars, gateway_config)
@@ -426,3 +444,41 @@ def test_spawn_ephemeral_uses_sha256_for_host_hash():
                     identifier = call_args.kwargs.get("identifier") if call_args else None
                     assert identifier is not None
                     assert identifier.startswith(f"e{expected_hash}")
+
+
+# ---- SSH tunnel option ----
+
+
+def test_tunnel_off_by_default_leaves_proxy_unset():
+    """Without the option, no tunnel is started and the config is untouched."""
+    conn = _make_connection()
+    gateway_config = _make_gateway_config()
+
+    with patch.object(conn, "get_option", side_effect=_option_stub_with_persistent(False)):
+        conn._ensure_tunnel(gateway_config)
+
+    assert conn._tunnel is None
+    assert gateway_config.proxy_url is None
+
+
+def test_tunnel_enabled_starts_tunnel_and_publishes_proxy():
+    """With the option on, the plugin publishes the proxy for the manager subprocess."""
+    conn = _make_connection()
+    gateway_config = _make_gateway_config()
+    fake_tunnel = MagicMock()
+    fake_tunnel.proxy_url = "http://127.0.0.1:1234"
+    fake_tunnel.ssh_host = "gw.example.com"
+
+    options = {"tunnel": True, "tunnel_ssh_host": "gw.example.com", "tunnel_ssh_args": ""}
+
+    with patch(HTTP_MODULE + ".PlatformTunnel", return_value=fake_tunnel) as ctor:
+        with patch.object(conn, "get_option", side_effect=options.get):
+            conn._ensure_tunnel(gateway_config)
+
+    ctor.assert_called_once()
+    kwargs = ctor.call_args.kwargs
+    assert kwargs["host"] == "example.com"
+    assert kwargs["port"] == 443
+    assert kwargs["ssh_host"] == "gw.example.com"
+    fake_tunnel.start.assert_called_once()
+    assert gateway_config.proxy_url == "http://127.0.0.1:1234"
