@@ -1,0 +1,4 @@
+---
+bugfixes:
+  - controller_project - support the galaxy_update_on_launch option to bypass the Galaxy response cache during project sync (https://redhat.atlassian.net/browse/AAP-104794).
+...
