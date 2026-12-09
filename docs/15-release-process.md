@@ -91,28 +91,49 @@ within the epoch are tagged from this branch.
 
 The EDA, AWX/Controller, and Gateway/Jewel component repositories run the
 collection completeness check against `ansible.platform`. Their Tekton
-configuration manually specifies the `ansible.platform` branch to test; it is
-not selected automatically from the collection tag.
+configuration manually specifies the collection branch through the
+`ansible-platform-branch` parameter; it is not selected automatically from the
+collection tag.
 
-When a new collection epoch is released, update the relevant `.tekton` files
-in all three component repositories to use the new epoch branch. For example,
-when the collection moves from `2026.12` to `2027.3`, change the manually
-specified `ansible.platform` branch from `2026.12` to `2027.3` in the EDA,
-AWX/Controller, and Gateway/Jewel test pipelines.
+The `ansible.platform` owners decide which collection epoch should be used for
+each AAP release line. For example, the component repository branch
+`stable-2.7` must use the `ansible-platform-branch` value selected by the
+`ansible.platform` owners for AAP 2.7. The component teams should not infer
+that mapping from the branch name or choose the newest epoch themselves.
+
+Use this ownership model when updating the component repositories' `.tekton`
+files:
+
+| Component repository branch | AAP release line | `ansible-platform-branch` |
+| --------------------------- | ---------------- | ------------------------- |
+| `devel`                     | Development      | Always `devel`            |
+| `stable-2.7`                | AAP 2.7          | Epoch branch chosen by `ansible.platform` owners |
+| `stable-2.8`                | AAP 2.8          | Epoch branch chosen by `ansible.platform` owners |
+
+An epoch can support more than one AAP release, but a component PR tests only
+one `ansible.platform` collection branch/version. Set one
+`ansible-platform-branch` value for the PR; do not make one component PR test
+multiple collection versions. Separate comparisons require separate PRs or
+pipeline runs.
 
 The component-testing steps for a new epoch are:
 
-1. Create and publish the new `ansible.platform` epoch branch.
-2. Update each component repository's `.tekton` configuration to reference
-   that branch.
-3. Run the component completeness checks and confirm they pass against the
-   new branch.
-4. Include those results in the release validation before publishing the
-   collection tag.
+1. The `ansible.platform` owners declare the epoch's target AAP release line
+   and the collection branch that each affected component branch must test.
+2. Create and push the new `ansible.platform` epoch branch.
+3. In the EDA, AWX/Controller, and Gateway/Jewel repositories, update the
+   `ansible-platform-branch` parameter in the `.tekton` pipeline for each
+   affected `stable-X.Y` branch. Leave the `devel` pipeline set to `devel` and
+   leave unaffected stable branches unchanged.
+4. Run the component completeness checks. Each component PR or pipeline run
+   must test only its one selected `ansible.platform` branch/version.
+5. Record the owner-approved branch mapping and test results as part of release
+   validation before publishing the collection tag.
 
 A release within an existing epoch does not require changing the component
-repositories' branch references. Their completeness checks should still pass
-against the existing epoch branch before the release tag is published.
+repositories' branch references unless the `ansible.platform` owners explicitly
+change the approved mapping. The completeness checks should still pass against
+the selected epoch branch before the release tag is published.
 
 ## New release within an existing epoch
 
