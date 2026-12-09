@@ -1,0 +1,7 @@
+---
+trivial:
+  - >-
+    integration workflows (stable-2.6, stable-2.7) - install ``podman-compose`` before invoking the aap-gateway make targets and dump
+    container logs with ``podman-compose``. The aap-gateway Makefile gained a ``podman-preflight`` target that aborts when
+    ``podman-compose`` is absent, which failed every integration job on those branches. CI-only change with no effect on the collection.
+...
