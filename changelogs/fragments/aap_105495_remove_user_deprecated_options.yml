@@ -2,9 +2,10 @@
 breaking_changes:
   - user - remove the deprecated ``organizations`` option (deprecated since 2025-05-05, removal date 2026-05-20 has passed); use the ansible.platform.role_user_assignment module instead.
   - user - remove the deprecated ``is_platform_auditor`` option (alias ``auditor``; deprecated since 2025-05-05, removal date 2026-05-20 has passed); use the ansible.platform.role_user_assignment module instead.
+  - export - no longer emit ``organizations`` or ``is_platform_auditor`` keys for exported ``users`` resources, since the ``user`` module no longer accepts either as input. Organization membership and auditor status are only captured by separately selecting ``role_user_assignments`` in the export; selecting ``users`` (including the C(all) selector) does not implicitly include them.
 removed_features:
   - user - remove the deprecated ``authenticators`` option (deprecated since 2025-07-18, removal date 2026-05-20 has passed); use ``associated_authenticators`` instead.
   - user - remove the deprecated ``authenticator_uid`` option (deprecated since 2025-07-18, removal date 2026-05-20 has passed); use ``associated_authenticators`` instead.
 bugfixes:
-  - export - no longer emit an ``organizations`` or ``is_platform_auditor`` key for exported ``users`` resources, since the ``user`` module no longer accepts either as input; organization membership and auditor status are already captured by the separately-exported ``role_user_assignments``. Re-importing an archive exported by an older collection version will fail for any user record that still has an ``organizations`` or ``is_platform_auditor`` key; re-export with this version, or add the equivalent ``role_user_assignment`` entries by hand, before importing.
+  - import - re-importing an archive exported by an older collection version will fail for any user record that still has an ``organizations`` or ``is_platform_auditor`` key, since the ``user`` module no longer accepts either as input. Before importing an older archive, remove both keys from each affected user record; add the equivalent ``role_user_assignment`` entries separately if that membership or auditor data needs to be restored. Re-exporting with this version handles both automatically.
 ...
