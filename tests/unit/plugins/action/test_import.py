@@ -661,6 +661,33 @@ def test_pre_resolve_role_user_assignment_replaces_names_with_ids():
     assert "organization" not in resolved
 
 
+def test_pre_resolve_role_user_assignment_preserves_explicit_object_ids():
+    action = ActionModule.__new__(ActionModule)
+    action._display = Mock()
+
+    cache = {
+        "role_definitions": {"Team Member": 1},
+        "users": {"alice": 10},
+        "gateway_orgs": {"Eng": 100},
+        "teams": {("DevTeam", 100): 50},
+        "teams_unscoped": {"DevTeam": 50},
+    }
+    clean_data = {
+        "role_definition": "Team Member",
+        "user": "alice",
+        "object_ids": [999],
+        "object_name": "DevTeam",
+        "object_type": "teams",
+        "organization": "Eng",
+    }
+    resolved = action._pre_resolve_role_assignment(clean_data, cache, "role_user_assignments")
+
+    assert resolved["object_ids"] == [999]
+    assert resolved["object_name"] == "DevTeam"
+    assert resolved["object_type"] == "teams"
+    assert resolved["organization"] == "Eng"
+
+
 def test_pre_resolve_falls_back_on_cache_miss():
     action = ActionModule.__new__(ActionModule)
     action._display = Mock()

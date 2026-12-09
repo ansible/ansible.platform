@@ -407,7 +407,7 @@ class ActionModule(BaseResourceActionPlugin):
 
         obj_name = resolved.get("object_name")
         obj_type = resolved.get("object_type")
-        if obj_name and obj_type:
+        if obj_name and obj_type and not (export_key == "role_user_assignments" and resolved.get("object_ids")):
             org_name = resolved.get("organization")
             obj_id = self._resolve_object_from_cache(cache, obj_type, obj_name, org_name, resolved.get("object_credential_type"))
             if obj_id is not None:
