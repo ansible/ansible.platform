@@ -529,7 +529,8 @@ def test_build_role_assignment_cache_uses_credential_type_names(action):
 
     assert cache["awx.credential"] == {("Shared", 200, "Cloud"): 9}
     resolved = action._pre_resolve_role_assignment(assets["role_user_assignments"][0], cache, "role_user_assignments")
-    assert resolved["object_id"] == 9
+    assert resolved["object_ids"] == [9]
+    assert "object_id" not in resolved
     assert "object_name" not in resolved
 
 
@@ -653,7 +654,8 @@ def test_pre_resolve_role_user_assignment_replaces_names_with_ids():
     assert resolved["role_definition"] == 1
     assert resolved["user_id"] == 10
     assert "user" not in resolved
-    assert resolved["object_id"] == 50
+    assert resolved["object_ids"] == [50]
+    assert "object_id" not in resolved
     assert "object_name" not in resolved
     assert "object_type" not in resolved
     assert "organization" not in resolved
@@ -730,5 +732,6 @@ def test_pre_resolve_controller_object_with_org_scope():
     }
     resolved = action._pre_resolve_role_assignment(clean_data, cache, "role_user_assignments")
 
-    assert resolved["object_id"] == 400
+    assert resolved["object_ids"] == [400]
+    assert "object_id" not in resolved
     assert "object_name" not in resolved

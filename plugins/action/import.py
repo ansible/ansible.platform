@@ -411,7 +411,11 @@ class ActionModule(BaseResourceActionPlugin):
             org_name = resolved.get("organization")
             obj_id = self._resolve_object_from_cache(cache, obj_type, obj_name, org_name, resolved.get("object_credential_type"))
             if obj_id is not None:
-                resolved["object_id"] = obj_id
+                if export_key == "role_user_assignments":
+                    # role_user_assignment no longer accepts scalar object_id as input.
+                    resolved["object_ids"] = [obj_id]
+                else:
+                    resolved["object_id"] = obj_id
                 del resolved["object_name"]
                 del resolved["object_type"]
                 resolved.pop("organization", None)
