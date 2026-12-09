@@ -78,6 +78,7 @@ Compatibility audits: [Batch 2 — AAP-101589](compatibility/batch2/compat-statu
 | 11 | [11-persistent-manager-idle-timeout.md](11-persistent-manager-idle-timeout.md) | Framework devs / operators | Persistent manager idle timeout: config, semantics, edge cases, tests |
 | 12 | [12-api-landscape.md](12-api-landscape.md) | Feature devs | **NEW**: Multi-service architecture (Gateway, EDA, Controller), resource overlap, naming conflicts, spec selection guide |
 | 13 | [13-pr-review-guidelines.md](13-pr-review-guidelines.md) | Maintainers / reviewers | PR review process, pre-merge CI checks, feature/bugfix/CI review checklists, security patterns, testing requirements |
+| 15 | [15-release-process.md](15-release-process.md) | Maintainers / release engineers | Epoch and same-epoch releases, Tekton AAP targeting, timestamp tags, and release validation |
 
 ---
 
@@ -236,6 +237,7 @@ docs/
   09-agent-collaboration.md              ← For AI agents
   10-case-study-aap-platform.md
   11-persistent-manager-idle-timeout.md  ← Idle timeout deep dive
+  15-release-process.md                   ← Collection release process
   README.md                              ← You are here
 ```
 
