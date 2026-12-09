@@ -5,7 +5,7 @@ plugin_routing:
     gateway_api:
       redirect: ansible.platform.platform_api
       deprecation:
-        removal_version: "3.0.0"
+        removal_version: "2027.0.0"
         warning_text: Use ansible.platform.platform_api instead.
 action_groups:
   aap:
