@@ -154,26 +154,6 @@ id: <integer ID if exists>
 The authenticator user and role assignment modules can report a missing
 selection as a failure. These checks are read-only.
 
-### `state: enforced`
-
-Ensure the resource exists and apply its supported reset rules to omitted
-options on update. The reset values come from the module defaults and the
-resource-specific API transform. For example, omitting the description of an
-existing team clears that field.
-
-```yaml
-- name: Clear the description of the existing Operations team
-  ansible.platform.team:
-    name: Operations
-    organization: Default
-    state: enforced
-```
-
-Check mode predicts changes without writing. A repeat run reports no change
-when the supplied values and supported reset values match the stored resource.
-Read-only fields, required lookup fields, and associations without a reset
-rule retain their resource-specific behavior.
-
 ---
 
 ## SECTION 3: Entities vs. Endpoints
@@ -204,7 +184,7 @@ Map every **configurable entity** to a module. The module owns the entity's full
 
 - **One module per logical thing** — user, organization, service_cluster, HTTP port
 - **Parameters use human-readable, Ansible-idiomatic names** — snake_case, normalized terminology
-- **Full state semantics** — `present`, `absent`, `exists`, `enforced`
+- **Full state semantics** — `present`, `absent`, `exists`
 - **Module aggregates whatever API calls are needed internally** — one task, many endpoints
 - **Convergence built in** — compare desired vs actual, only act on differences
 - **Idempotency is the module's responsibility** — `changed: true` only when something actually changed
@@ -559,48 +539,15 @@ and mixin selection are transparent to the action plugin.
 
 ---
 
-## SECTION 7: Compliance Enforcement
+## SECTION 7: Compliance and drift detection
 
-Use `state: enforced` to apply a baseline to a resource that supports
-the state. Each task affects the resource selected by its lookup fields.
+The collection does not provide an automatic reset-to-default state. Use
+explicit task values when a baseline must clear or replace a stored value, and
+use `state: present` with check mode to audit the fields declared by the task.
 
-```yaml
-- name: Check whether the Operations team needs a description reset
-  ansible.platform.team:
-    name: Operations
-    organization: Default
-    state: enforced
-  check_mode: true
-  register: audit_result
-```
-
-A changed result means the task would apply the supported reset or update an
-explicitly supplied value. Run the same task without check mode to apply it.
-
-### Scheduled Compliance Enforcement
-
-Run compliance enforcement on a schedule to detect and fix drift:
-
-```yaml
----
-- name: Scheduled compliance enforcement
-  hosts: aap_gateways
-  tasks:
-    - name: Enforce all baselines
-      include_tasks: compliance_baseline.yml
-
-    - name: Report results
-      mail:
-        host: "{{ mail_host }}"
-        subject: "AAP Compliance Report"
-        body: |
-          Compliance enforcement completed.
-          Changed: {{ compliance_result.changed }}
-          Details: {{ compliance_result.diff }}
-```
-
-This is the defining use case for `state: enforced` — automatic detection and correction
-of security configuration drift.
+For larger compliance workflows, keep the baseline in ordinary task files and
+report the results from those tasks. This makes every reset value visible in the
+playbook and avoids relying on resource-specific or undocumented API defaults.
 
 ---
 
@@ -610,8 +557,8 @@ of security configuration drift.
 |--------|-----------------|----------------------------------|
 | **Module count** | ~200 (1 per endpoint) | 22 (1 per entity) |
 | **Tasks to configure user with orgs** | 2–3 | 1 |
-| **Compliance enforcement** | Not possible | Built-in (`state: enforced`) |
-| **Compliance audits** | Manual scripting | Native (check_mode + enforced) |
+| **Compliance enforcement** | Not possible | Explicit baseline tasks |
+| **Compliance audits** | Manual scripting | Check mode for declared fields |
 | **API rate limit risk** | High | Low (only calls API when diff detected) |
 | **User must know API structure** | Yes | No |
 | **Playbook readability** | Low | High |

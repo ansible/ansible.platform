@@ -72,7 +72,7 @@ Show a simple playbook example:
 ```
 
 Then read `docs/02-action-plugin-pattern.md` and explain:
-- The four states: `present`, `absent`, `exists`, `enforced`
+- The three states: `present`, `absent`, `exists`
 - Entity-centric vs endpoint-centric design
 - The convergence contract (idempotent by default)
 

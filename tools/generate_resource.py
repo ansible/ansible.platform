@@ -766,12 +766,7 @@ class ActionModule(BaseResourceActionPlugin):
                     }})
                     return result
 
-            if operation == "enforced":
-                operation = "update"
-
             ansible_data = asdict(resource)
-            if operation == "update" and state == "enforced":
-                ansible_data["_platform_enforced"] = True
 
             # --- check mode --------------------------------------------------
             if self._task.check_mode and operation in ("create", "update", "delete"):

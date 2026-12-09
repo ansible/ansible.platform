@@ -16,8 +16,7 @@ options:
       description:
         - Desired state of the resource.
         - On update, C(present) preserves omitted options.
-        - C(enforced) also applies the defaults and reset rules supported by the resource.
-      choices: ["present", "absent", "exists", "enforced"]
+      choices: ["present", "absent", "exists"]
       default: "present"
       type: str
 """

@@ -59,7 +59,6 @@ options:
       - Metadata for the credential input source lookup.
       - The contents depend on the source credential type
         (e.g. vault path, secret key).
-      - Omitting this option during an update preserves stored metadata, including in C(enforced) state.
     type: dict
 
   organization:
@@ -127,7 +126,7 @@ changed:
 eda_credential_input_source:
   description: >
     The credential input source resource as it exists after the operation.
-  returned: when state is present, exists, or enforced
+  returned: when state is present or exists
   type: dict
   contains:
     id:

@@ -47,9 +47,6 @@ class TeamTransformMixin_v1(BaseTransformMixin):
         organization_id = getattr(ansible_instance, "organization_id", None)
         new_organization = getattr(ansible_instance, "new_organization", None)
         op = getattr(context, "operation", None) if isinstance(context, TransformContext) else context.get("operation")
-        include_nulls = (
-            getattr(context, "include_nulls_for_update", False) if isinstance(context, TransformContext) else context.get("include_nulls_for_update", False)
-        )
 
         # Resolve organization to id if not already set
         if organization_id is not None:
@@ -90,8 +87,6 @@ class TeamTransformMixin_v1(BaseTransformMixin):
 
         if description is not None:
             api_data["description"] = description
-        elif op == "update" and include_nulls:
-            api_data["description"] = ""
 
         if new_organization is not None and op == "update":
             manager = context.manager if isinstance(context, TransformContext) else context.get("manager")

@@ -91,7 +91,7 @@ changed:
   type: bool
 notification_template:
   description: The notification template resource.
-  returned: when state is present, exists, or enforced
+  returned: when state is present or exists
   type: dict
 ...
 """

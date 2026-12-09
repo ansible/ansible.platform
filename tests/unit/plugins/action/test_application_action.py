@@ -8,7 +8,7 @@ from ansible_collections.ansible.platform.plugins.action.application import Acti
 
 class TestApplicationActionOutput(unittest.TestCase):
     def test_unchanged_results_split_both_redirect_uri_fields(self):
-        for state in ("present", "enforced"):
+        for state in ("present",):
             with self.subTest(state=state):
                 action = ActionModule.__new__(ActionModule)
                 action._task = MagicMock()

@@ -68,7 +68,7 @@ class ApplicationTransformMixin_v1(BaseTransformMixin):
 
         if op == "create":
             api_data["name"] = name or new_name or ""
-        elif op in ("update", "enforced"):
+        elif op == "update":
             if new_name is not None:
                 api_data["name"] = new_name
             elif name is not None and not str(name).strip().isdigit():
@@ -77,7 +77,7 @@ class ApplicationTransformMixin_v1(BaseTransformMixin):
             api_data["name"] = name or new_name or ""
 
         # Determine which organization field to use based on operation.
-        if op in ("update", "enforced") and getattr(ansible_instance, "new_organization", None) is not None:
+        if op == "update" and getattr(ansible_instance, "new_organization", None) is not None:
             organization = getattr(ansible_instance, "new_organization", None)
         else:
             organization = getattr(ansible_instance, "organization", None)

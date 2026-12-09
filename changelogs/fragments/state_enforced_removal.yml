@@ -1,0 +1,7 @@
+---
+breaking_changes:
+  - >-
+    Remove the unsupported ``state: enforced`` option from the collection.
+    Updates now use sparse ``state: present`` semantics; playbooks that need
+    to clear a field must provide its reset value explicitly.
+...

@@ -91,8 +91,8 @@ class TransformContext:
         cache: Lookup cache (e.g., org names ↔ IDs)
         api_version: Current API version string
         operation: Optional operation name ('create', 'update', etc.).
-        include_nulls_for_update: When True and operation is 'update', transforms include null
-            for optional fields so the API can clear them (enforced state only; present must not send nulls).
+        explicit_null_fields: Fields explicitly set to null by the caller and therefore
+            eligible to be included in an update request.
         force_update: When True, skip idempotency short-circuiting for an intentional update such as
             resetting a write-only secret that the API represents with an encrypted placeholder.
         check_mode: Predict a supported singleton mutation without sending writes.
@@ -106,7 +106,7 @@ class TransformContext:
     api_version: str
     service: str = "gateway"
     operation: Optional[str] = None
-    include_nulls_for_update: bool = False
+    explicit_null_fields: frozenset[str] = frozenset()
     force_update: bool = False
     current_api_data: Optional[Dict[str, Any]] = None
     check_mode: bool = False
@@ -160,13 +160,12 @@ def build_endpoint_request(
     request_data = {}
     null_fields = fields_to_null or set()
     operation_name = context.operation if context is not None else None
-    include_nulls_for_update = context.include_nulls_for_update if context is not None else False
     for field in operation.fields or []:
         if field not in data:
             continue
         value = data[field]
         if value is None:
-            if field in null_fields or (operation_name == "update" and include_nulls_for_update and field in {"organization", "credential"}):
+            if field in null_fields:
                 request_data[field] = None
             continue
         if omit_empty_strings and value == "" and operation_name != "update":

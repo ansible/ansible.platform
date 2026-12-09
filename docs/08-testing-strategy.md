@@ -837,7 +837,7 @@ ansible-lint checks YAML task files, molecule scenarios, and module documentatio
 The `.ansible-lint` config file excludes known false-positive paths
 (e.g. `extensions/molecule/organization_mock/inventory.yml`).
 
-Key rules enforced:
+Key rules applied:
 - `yaml[document-end]`: YAML files and embedded YAML docstrings must end with `...`
 - `ignore-errors`: Use `failed_when: false` not `ignore_errors: true` for cleanup tasks
 - `key-order[task]`: Task keys must be in the standard order (`name:` first)

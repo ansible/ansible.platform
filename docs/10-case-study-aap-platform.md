@@ -149,7 +149,7 @@ The Gateway subset models these as 22 Ansible modules, each covering one logical
 #### `settings`
 - **Lookup field**: N/A (singleton resource — only one settings object per platform)
 - **State support**: `present` only (create = update for singletons)
-- **Idempotency**: Compare all explicitly set fields; use `enforced` to reset defaults
+- **Idempotency**: Compare all explicitly set fields; use explicit values to reset fields
 
 #### `feature_flag`
 - **Lookup field**: `name`
