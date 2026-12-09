@@ -855,9 +855,11 @@ Unspecified optional fields remain unchanged on the server.
 ```
 
 The collection does not infer API defaults for omitted fields. When a resource
-must be reset, pass the reset value explicitly in the task and verify the
-result in check mode. Reset values are resource-specific and should not be
-encoded in the shared state fragment.
+must be reset, pass the reset value explicitly in the task. Check mode returns
+`changed: true` when it predicts a change, but does not run the update or verify
+the reset value. After a normal run, read the resource to verify the reset.
+Reset values are resource-specific and should not be encoded in the shared
+state fragment.
 
 ---
 
