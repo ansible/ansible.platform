@@ -266,7 +266,7 @@ RESOURCE_FIELDS_TO_SKIP = {
     "authenticators": frozenset({"slug"}),
     "credentials": frozenset({"cloud", "kind", "kubernetes"}),
     "instance_groups": frozenset({"policy_instance_list", "instances"}),
-    "users": frozenset({"authenticator_uid", "authenticators"}),
+    "users": frozenset({"authenticator_uid", "authenticators", "organization_ids", "is_platform_auditor"}),
 }
 
 
@@ -722,10 +722,6 @@ class ActionModule(BaseResourceActionPlugin):
             if resource_type == "users" and key == "associated_authenticators":
                 authenticator_cache = name_cache.get("api/gateway/v1/authenticators/", {})
                 cleaned[key] = {"name:%s" % authenticator_cache.get(int(auth_id), auth_id): data for auth_id, data in (value or {}).items()}
-                continue
-            if key == "organization_ids":
-                organization_cache = name_cache.get(GATEWAY_ORGANIZATION_ENDPOINT, {})
-                cleaned["organizations"] = [str(organization_cache.get(org_id, org_id)) for org_id in (value or [])]
                 continue
             if key in STRIP_FIELDS and key not in RESOURCE_FIELDS_TO_PRESERVE.get(resource_type, frozenset()):
                 continue

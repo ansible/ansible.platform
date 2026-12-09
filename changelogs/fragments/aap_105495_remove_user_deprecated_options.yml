@@ -1,0 +1,10 @@
+---
+breaking_changes:
+  - user - remove the deprecated ``organizations`` option (deprecated since 2025-05-05, removal date 2026-05-20 has passed); use the ansible.platform.role_user_assignment module instead.
+  - user - remove the deprecated ``is_platform_auditor`` option (alias ``auditor``; deprecated since 2025-05-05, removal date 2026-05-20 has passed); use the ansible.platform.role_user_assignment module instead.
+removed_features:
+  - user - remove the deprecated ``authenticators`` option (deprecated since 2025-07-18, removal date 2026-05-20 has passed); use ``associated_authenticators`` instead.
+  - user - remove the deprecated ``authenticator_uid`` option (deprecated since 2025-07-18, removal date 2026-05-20 has passed); use ``associated_authenticators`` instead.
+bugfixes:
+  - export - no longer emit an ``organizations`` or ``is_platform_auditor`` key for exported ``users`` resources, since the ``user`` module no longer accepts either as input; organization membership and auditor status are already captured by the separately-exported ``role_user_assignments``.
+...
