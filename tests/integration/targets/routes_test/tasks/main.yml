@@ -341,7 +341,7 @@
       register: __route_timeouts_below_floor_result
       failed_when: false
 
-    - name: Assert both timeout floors were enforced
+    - name: Assert both timeout floors were applied
       ansible.builtin.assert:
         that:
           - __route_timeouts_below_floor_result is not changed

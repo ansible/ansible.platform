@@ -48,9 +48,6 @@ class OrganizationTransformMixin_v1(BaseTransformMixin):
         new_name = getattr(ansible_instance, "new_name", None)
         description = getattr(ansible_instance, "description", None)
         op = getattr(context, "operation", None) if isinstance(context, TransformContext) else context.get("operation")
-        include_nulls = (
-            getattr(context, "include_nulls_for_update", False) if isinstance(context, TransformContext) else context.get("include_nulls_for_update", False)
-        )
 
         if op == "create":
             api_data["name"] = name or new_name
@@ -68,8 +65,6 @@ class OrganizationTransformMixin_v1(BaseTransformMixin):
 
         if description is not None:
             api_data["description"] = description
-        elif op == "update" and include_nulls:
-            api_data["description"] = ""
 
         # Read-only from API (for building URL in execute)
         for field in ("id", "created", "modified", "url"):

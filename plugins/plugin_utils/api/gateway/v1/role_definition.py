@@ -47,9 +47,6 @@ class RoleDefinitionTransformMixin_v1(BaseTransformMixin):
         content_type = getattr(ansible_instance, "content_type", None)
         permissions = getattr(ansible_instance, "permissions", None)
         op = getattr(context, "operation", None) if isinstance(context, TransformContext) else context.get("operation")
-        include_nulls = (
-            getattr(context, "include_nulls_for_update", False) if isinstance(context, TransformContext) else context.get("include_nulls_for_update", False)
-        )
 
         if op == "create":
             api_data["name"] = name or new_name
@@ -61,18 +58,12 @@ class RoleDefinitionTransformMixin_v1(BaseTransformMixin):
 
         if description is not None:
             api_data["description"] = description
-        elif op == "update" and include_nulls:
-            api_data["description"] = ""
 
         if content_type is not None:
             api_data["content_type"] = content_type
-        elif op == "update" and include_nulls:
-            api_data["content_type"] = ""
 
         if permissions is not None:
             api_data["permissions"] = permissions
-        elif op == "update" and include_nulls:
-            api_data["permissions"] = []
 
         for field in ("id", "created", "modified", "url"):
             val = getattr(ansible_instance, field, None)

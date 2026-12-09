@@ -556,13 +556,13 @@ def test_converts_vault_to_string():
 **Bug:**
 ```python
 # Wrong operator
-if resource.state == "present" or "enforced":  # Always True!
+if resource.state == "present" or "exists":  # Always True!
 ```
 
 **Fix:**
 ```python
 # Correct
-if resource.state in ("present", "enforced"):
+if resource.state in ("present", "exists"):
 ```
 
 **Required test:**
@@ -570,7 +570,7 @@ if resource.state in ("present", "enforced"):
 def test_state_conditional():
     assert check_state("absent") is False
     assert check_state("present") is True
-    assert check_state("enforced") is True
+    assert check_state("exists") is True
 ```
 
 ### Pattern 4: Missing Error Handling

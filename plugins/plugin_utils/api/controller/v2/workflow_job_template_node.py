@@ -85,9 +85,6 @@ class WorkflowJobTemplateNodeTransformMixin_v2(BaseTransformMixin):
 
         manager = getattr(context, "manager", None) if isinstance(context, TransformContext) else context.get("manager")
         operation = context.operation if isinstance(context, TransformContext) else context.get("operation")
-        include_nulls = (
-            getattr(context, "include_nulls_for_update", False) if isinstance(context, TransformContext) else context.get("include_nulls_for_update", False)
-        )
 
         # identifier is the lookup field
         identifier = getattr(ansible_instance, "identifier", None)
@@ -150,8 +147,6 @@ class WorkflowJobTemplateNodeTransformMixin_v2(BaseTransformMixin):
             val = getattr(ansible_instance, field, None)
             if val is not None:
                 api_data[field] = val
-            elif include_nulls:
-                api_data[field] = None
 
         extra_data = getattr(ansible_instance, "extra_data", None)
         if extra_data is not None:
@@ -165,8 +160,6 @@ class WorkflowJobTemplateNodeTransformMixin_v2(BaseTransformMixin):
                 api_data["inventory"] = manager.lookup_resource_id("inventories", "name", inventory, service="controller", extra_query_params=org_scope)
             else:
                 api_data["inventory"] = int(inventory)
-        elif include_nulls:
-            api_data["inventory"] = None
 
         execution_environment = getattr(ansible_instance, "execution_environment", None) if operation not in ("find", "delete") else None
         if execution_environment == "":
@@ -178,8 +171,6 @@ class WorkflowJobTemplateNodeTransformMixin_v2(BaseTransformMixin):
                 )
             else:
                 api_data["execution_environment"] = int(execution_environment)
-        elif include_nulls:
-            api_data["execution_environment"] = None
 
         for field in ("id",):
             val = getattr(ansible_instance, field, None)
@@ -187,16 +178,6 @@ class WorkflowJobTemplateNodeTransformMixin_v2(BaseTransformMixin):
                 api_data[field] = val
 
         return APIWorkflowJobTemplateNode_v2(**api_data)
-
-    @classmethod
-    def get_fields_to_null_for_update(cls, api_data, context=None) -> frozenset:
-        if isinstance(context, TransformContext):
-            include_nulls = context.include_nulls_for_update
-        else:
-            include_nulls = (context or {}).get("include_nulls_for_update", False)
-        if not include_nulls:
-            return frozenset()
-        return frozenset({"inventory", "execution_environment"})
 
     @classmethod
     def get_update_value_from_current_data(cls, field, current_dict):

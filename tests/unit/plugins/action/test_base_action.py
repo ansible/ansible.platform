@@ -981,77 +981,7 @@ def test_present_direct_id_update_omits_defaults(options, expected):
 
 
 @pytest.mark.parametrize("check_mode", [False, True])
-@pytest.mark.parametrize("description,changed", [("existing", True), ("123", True), ("", False)])
-def test_team_enforced_detects_an_omitted_reset(description, changed, check_mode):
-    """Predict or apply a reset when the description is the only difference."""
-    action = _make_resource_action("team", {"name": "Team", "organization": "1", "state": "enforced"}, check_mode)
-    manager = action._client
-    manager.execute.side_effect = [{"id": 7, "name": "Team", "organization": "1", "description": description}, {"id": 7, "description": "", "changed": True}]
-    with patch.object(ActionBase, "run", return_value={}), patch.object(action, "_get_or_spawn_manager", return_value=(manager, None)):
-        result = action.run()
-
-    assert not result["failed"], result
-    calls = [call.kwargs for call in manager.execute.call_args_list]
-    assert (result["failed"], result["changed"], [call["operation"] for call in calls]) == (
-        False,
-        changed,
-        ["find", "update"] if changed and not check_mode else ["find"],
-    )
-    if changed and not check_mode:
-        write = calls[-1]["ansible_data"]
-        registry = APIVersionRegistry()
-        model, _api_model, transform = DynamicClassLoader(registry).load_classes_for_module("team", registry.get_latest_version("gateway"))
-        api_data = transform.from_ansible_data(model(**write), {"operation": "update"})
-        assert build_endpoint_request(transform.get_endpoint_operations()["update"], api_data) == (
-            "/api/gateway/v1/teams/7/",
-            {"name": "Team", "description": "", "organization": 1},
-        )
-
-
-def test_enforced_description_reset_leaves_omitted_associations_out_of_patch():
-    """A text-only reset must not turn omitted credential or organization into nulls."""
-    action = _make_resource_action("execution_environment", {"state": "enforced"})
-    manager = action._client
-    manager.execute.side_effect = [
-        {"id": 7, "name": "Resource", "description": "existing", "pull": "missing", "organization": 2, "credential": 3},
-        {"id": 7, "description": "", "changed": True},
-    ]
-    with patch.object(ActionBase, "run", return_value={}), patch.object(action, "_get_or_spawn_manager", return_value=(manager, None)):
-        result = action.run()
-    assert not result["failed"], result
-
-    write = manager.execute.call_args.kwargs["ansible_data"]
-    api = _resource_transform("execution_environment")
-    api_data = api.from_ansible_data(action.MODEL_CLASS(**write), {"operation": "update"})
-    _request_path, payload = build_endpoint_request(api.get_endpoint_operations()["update"], api_data)
-    assert payload == {"name": "Resource", "description": "", "pull": "missing"}
-
-
-@pytest.mark.parametrize(
-    "field,stored",
-    [("inventory", "Demo Inventory"), ("execution_environment", "Demo Environment")],
-)
-@pytest.mark.parametrize(
-    "state,check_mode,is_set,changed",
-    [("present", False, True, False), ("enforced", True, True, True), ("enforced", False, True, True), ("enforced", False, False, False)],
-)
-def test_workflow_node_resets_omitted_references_only_when_enforced(field, stored, state, check_mode, is_set, changed):
-    """Check mode and apply both detect drift in an omitted nullable reference."""
-    identity = {"identifier": "node", "workflow_job_template": "1", "unified_job_template": "2"}
-    action = _make_resource_action("workflow_job_template_node", {**identity, "state": state}, check_mode)
-    manager = action._client
-    current = {"id": 7, **identity, field: stored if is_set else None}
-    manager.execute.side_effect = [current, {**current, field: None, "changed": True}]
-    with patch.object(ActionBase, "run", return_value={}), patch.object(action, "_get_or_spawn_manager", return_value=(manager, None)):
-        result = action.run()
-    assert not result["failed"], result
-    writes = [call.kwargs["ansible_data"] for call in manager.execute.call_args_list if call.kwargs["operation"] == "update"]
-    expected = [(True, None)] if changed and not check_mode else []
-    assert (result["changed"], [(data.get("_platform_enforced", False), data[field]) for data in writes]) == (changed, expected)
-
-
-@pytest.mark.parametrize("check_mode", [False, True])
-@pytest.mark.parametrize("state,existing,operation", [("present", False, "create"), ("enforced", False, "create"), ("absent", True, "delete")])
+@pytest.mark.parametrize("state,existing,operation", [("present", False, "create"), ("absent", True, "delete")])
 def test_feature_flag_rejects_unsupported_lifecycle_operations(state, existing, operation, check_mode):
     """A check-mode run must not predict a create or delete that Gateway cannot perform."""
     action = _make_resource_action("feature_flag", {"name": "FEATURE_EXAMPLE_ENABLED", "value": "True", "state": state}, check_mode)

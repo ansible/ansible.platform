@@ -81,9 +81,8 @@ options:
       - C(present) ensures the user exists (create or update); idempotent.
       - C(absent) removes the user; idempotent if already absent.
       - C(exists) reads and returns the current user (no change).
-      - C(enforced) ensures the user exists and merges task keys into existing, defaulting any option not provided.
     type: str
-    choices: ['present', 'absent', 'exists', 'enforced']
+    choices: ['present', 'absent', 'exists']
     default: 'present'
 
 extends_documentation_fragment:
@@ -94,7 +93,6 @@ notes:
   - This module uses a persistent connection manager for improved performance
   - Multiple tasks in a playbook will reuse the same connection
   - For C(exists), only I(username) is required; returns current state (read-only, no change)
-  - For C(enforced), omitted fields are left unchanged on the server (merge semantics)
 
 """
 

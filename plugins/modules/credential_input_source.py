@@ -97,7 +97,7 @@ changed:
 credential_input_source:
   description: >
     The credential input source resource as it exists after the operation.
-  returned: when state is present, exists, or enforced
+  returned: when state is present or exists
   type: dict
   contains:
     id:

@@ -11,7 +11,6 @@ class AAPObject:
 
     STATE_ABSENT = "absent"
     STATE_EXISTS = "exists"
-    STATE_ENFORCED = "enforced"
     STATE_PRESENT = "present"
 
     tmp_file = None
@@ -57,10 +56,7 @@ class AAPObject:
             self.module.delete_if_needed(self.data, auto_exit=auto_exit)
 
         # Create/Update
-        elif self.present() or self.enforced():
-            if self.enforced():
-                self.new_fields = self.module.get_enforced_defaults(self.api_endpoint)[0]
-
+        elif self.present():
             self.set_new_fields()
 
             self.data = self.module.create_or_update_if_needed(
@@ -104,9 +100,6 @@ class AAPObject:
 
     def absent(self):
         return self.state == self.STATE_ABSENT
-
-    def enforced(self):
-        return self.state == self.STATE_ENFORCED
 
     def debug(self, msg):
         if not msg:

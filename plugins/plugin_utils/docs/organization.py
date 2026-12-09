@@ -38,9 +38,8 @@ options:
       - C(present) ensures the organization exists (create or update); idempotent.
       - C(absent) removes the organization; idempotent if already absent.
       - C(exists) reads and returns the current organization (no change).
-      - C(enforced) ensures the organization exists and merges task keys into existing.
     type: str
-    choices: ['present', 'absent', 'exists', 'enforced']
+    choices: ['present', 'absent', 'exists']
     default: 'present'
 
 extends_documentation_fragment:

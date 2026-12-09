@@ -120,7 +120,7 @@ host:
   description: >
     The host resource as it exists after the operation.
     Contains only the fields accepted as module input (argspec fields) plus C(id).
-  returned: when state is present, exists, or enforced
+  returned: when state is present or exists
   type: dict
   contains:
     id:

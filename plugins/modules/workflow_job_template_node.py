@@ -244,7 +244,7 @@ changed:
 workflow_job_template_node:
   description: >
     The workflow job template node resource as it exists after the operation.
-  returned: when state is present, exists, or enforced
+  returned: when state is present or exists
   type: dict
   contains:
     id:

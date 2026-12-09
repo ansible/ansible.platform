@@ -49,9 +49,8 @@ options:
       - C(present) ensures the team exists (create or update); idempotent.
       - C(absent) removes the team; idempotent if already absent.
       - C(exists) reads and returns the current team (no change).
-      - C(enforced) ensures the team exists and merges task keys into existing.
     type: str
-    choices: ['present', 'absent', 'exists', 'enforced']
+    choices: ['present', 'absent', 'exists']
     default: 'present'
 
 extends_documentation_fragment:

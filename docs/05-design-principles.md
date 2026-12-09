@@ -195,7 +195,7 @@ fallback to `v1` with warning logged.
 
 ## SECTION 6: Principle 6 — Find Before Mutate
 
-**Rule**: `state: present`, `state: enforced`, and `state: absent` operations must
+**Rule**: `state: present` and `state: absent` operations must
 always read the current resource state before making any changes.
 
 **Why**: Idempotency. Without reading first, the module cannot determine whether the

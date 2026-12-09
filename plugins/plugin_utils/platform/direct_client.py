@@ -868,8 +868,8 @@ class DirectHTTPClient(BaseAPIClient):
         # Load version-appropriate classes (shared layer)
         AnsibleClass, APIClass, MixinClass = self.loader.load_classes_for_module(module_name, service_version)
         ansible_data_dict = dict(ansible_data_dict)
-        # Pop action-only flags before building dataclass (action sets _platform_enforced for enforced state)
-        include_nulls = ansible_data_dict.pop("_platform_enforced", False)
+        # Pop action-only flags before building the resource dataclass.
+        explicit_null_fields = frozenset(ansible_data_dict.pop("_platform_explicit_nulls", ()))
         force_update = ansible_data_dict.pop("_platform_force_update", False)
         check_mode = ansible_data_dict.pop("_platform_check_mode", False)
         if not isinstance(check_mode, bool):
@@ -886,7 +886,7 @@ class DirectHTTPClient(BaseAPIClient):
             api_version=service_version,
             service=service,
             operation=operation,
-            include_nulls_for_update=include_nulls,
+            explicit_null_fields=explicit_null_fields,
             force_update=force_update,
             check_mode=check_mode,
         )
@@ -985,10 +985,10 @@ class DirectHTTPClient(BaseAPIClient):
             missing = ", ".join(sorted(missing_required_fields))
             raise ValueError("Cannot update resource: required update field(s) unavailable from task and current resource data: %s" % missing)
 
-        fields_to_null = set()
+        fields_to_null = set(context.explicit_null_fields)
         if hasattr(mixin_class, "get_fields_to_null_for_update"):
             candidate_fields = mixin_class.get_fields_to_null_for_update(api_data, context)
-            fields_to_null = {field for field in candidate_fields if getattr(api_data, field, None) is None}
+            fields_to_null.update(field for field in candidate_fields if getattr(api_data, field, None) is None)
 
         # Pre-PATCH idempotency check: compare only the fields we'd update.
         # Timestamps (modified, created, url) change on every PATCH so they

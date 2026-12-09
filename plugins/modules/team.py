@@ -55,9 +55,8 @@ options:
       - C(present) ensures the team exists (create or update); idempotent.
       - C(absent) removes the team; idempotent if already absent.
       - C(exists) reads and returns the current team (no change).
-      - C(enforced) ensures the team exists and merges task keys into existing.
     type: str
-    choices: ['present', 'absent', 'exists', 'enforced']
+    choices: ['present', 'absent', 'exists']
     default: 'present'
 
 extends_documentation_fragment:
@@ -126,7 +125,7 @@ team:
     API-managed fields (C(created), C(modified), C(url)) and Ansible directives
     (C(state), C(new_name), C(new_organization)) are excluded so that
     C(result.team) can be fed back as module parameters unchanged (idempotent round-trip).
-  returned: when state is present, exists, or enforced
+  returned: when state is present or exists
   type: dict
   contains:
     id:

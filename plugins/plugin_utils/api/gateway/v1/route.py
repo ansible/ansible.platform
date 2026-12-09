@@ -73,12 +73,12 @@ class RouteTransformMixin_v1(BaseTransformMixin):
         enable_mtls = getattr(ansible_instance, "enable_mtls", None)
         if enable_mtls is None:
             enable_mtls = api_data.get("enable_mtls")
-        if op in ("create", "update", "enforced") and enable_gateway_auth and enable_mtls:
+        if op in ("create", "update") and enable_gateway_auth and enable_mtls:
             raise ValueError("Mutual TLS can only be enabled when gateway auth is disabled")
 
         name = getattr(ansible_instance, "name", None)
         new_name = getattr(ansible_instance, "new_name", None)
-        if op in ("update", "enforced"):
+        if op == "update":
             if new_name is not None:
                 api_data["name"] = new_name
             elif name is not None and not str(name).strip().isdigit():

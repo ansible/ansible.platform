@@ -75,13 +75,7 @@ class UserTransformMixin_v1(BaseTransformMixin):
             "url",
             "associated_authenticators",
         ]
-        read_only = {"id", "created", "modified", "url"}
-        # Only send null for these on enforced update; many APIs reject null for password/booleans
-        clearable_string_fields = {"email", "first_name", "last_name"}
         op = getattr(context, "operation", None) if isinstance(context, TransformContext) else context.get("operation")
-        include_nulls = (
-            getattr(context, "include_nulls_for_update", False) if isinstance(context, TransformContext) else context.get("include_nulls_for_update", False)
-        )
         manager = context.manager if isinstance(context, TransformContext) else context.get("manager")
 
         for field in simple_fields:
@@ -95,10 +89,6 @@ class UserTransformMixin_v1(BaseTransformMixin):
             if value is not None:
                 api_data[field] = value
                 logger.debug("Mapped field %s: %s", field, value)
-            elif op == "update" and include_nulls and field not in read_only and field in clearable_string_fields:
-                # Enforced update only: send empty string to clear (Gateway API expects "" not null, per UI payload)
-                api_data[field] = ""
-                logger.debug("Mapped field %s: '' (enforced clear)", field)
 
         # Convert portable authenticator names back to Gateway IDs. The
         # exporter deliberately emits names so the asset can move between

@@ -21,7 +21,6 @@ class ActionModule(BaseResourceActionPlugin):
 
     MODULE_NAME = "user"
     MODEL_CLASS = AnsibleUser
-    _ENFORCED_EMPTY_STRING_FIELDS = frozenset({"email", "first_name", "last_name"})
     LOOKUP_FIELD = "username"
 
     # These fields are removed from the resource payload. Password is excluded

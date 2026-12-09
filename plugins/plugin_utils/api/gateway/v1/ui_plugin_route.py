@@ -68,7 +68,7 @@ class UIPluginRouteTransformMixin_v1(BaseTransformMixin):
 
         name = getattr(ansible_instance, "name", None)
         new_name = getattr(ansible_instance, "new_name", None)
-        if op in ("update", "enforced"):
+        if op == "update":
             if new_name is not None:
                 api_data["name"] = new_name
             elif name is not None and not str(name).strip().isdigit():

@@ -105,9 +105,8 @@ options:
       - C(present) ensures the organization exists (create or update); idempotent.
       - C(absent) removes the organization; idempotent if already absent.
       - C(exists) reads and returns the current organization (no change).
-      - C(enforced) ensures the organization exists and merges task keys into existing.
     type: str
-    choices: ['present', 'absent', 'exists', 'enforced']
+    choices: ['present', 'absent', 'exists']
     default: 'present'
 
 extends_documentation_fragment:
@@ -171,7 +170,7 @@ organization:
     API-managed fields (C(created), C(modified), C(url)) and Ansible directives
     (C(state), C(new_name)) are excluded so that C(result.organization) can be
     fed back as module parameters unchanged (idempotent round-trip).
-  returned: when state is present, exists, or enforced
+  returned: when state is present or exists
   type: dict
   contains:
     id:
