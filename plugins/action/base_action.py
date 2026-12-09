@@ -466,10 +466,6 @@ class BaseResourceActionPlugin(ActionBase):
         explicit_fields = getattr(self, "_explicit_fields_to_send", None)
         if explicit_fields is not None:
             data = {field: getattr(resource, field) for field in explicit_fields if hasattr(resource, field)}
-            if operation == "update" and getattr(self, "_preserve_explicit_nulls_for_update", False):
-                explicit_nulls = sorted(field for field, value in data.items() if value is None)
-                if explicit_nulls:
-                    data["_platform_explicit_nulls"] = explicit_nulls
             if getattr(resource, "id", None) is not None:
                 data["id"] = resource.id
             return data
@@ -1544,6 +1540,13 @@ class BaseResourceActionPlugin(ActionBase):
 
             # ---- check mode ------------------------------------------------
             ansible_data = self._build_ansible_data(resource, validated_params, operation)
+            if operation == "update" and getattr(self, "_preserve_explicit_nulls_for_update", False):
+                explicit_fields = getattr(self, "_explicit_fields_to_send", None)
+                explicit_nulls = sorted(
+                    field for field in explicit_fields or () if field in validated_params and validated_params[field] is None and field in ansible_data
+                )
+                if explicit_nulls:
+                    ansible_data["_platform_explicit_nulls"] = explicit_nulls
             if operation == "update":
                 for field in omitted_defaults:
                     ansible_data.pop(field, None)

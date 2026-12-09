@@ -48,6 +48,14 @@ class OutputFormattingAction(ExampleAction):
     _SPACE_SEPARATED_LIST_FIELDS = frozenset({"labels"})
 
 
+class ExplicitFieldsAction(ExampleAction):
+    def _build_ansible_data(self, resource, validated_params, operation):
+        data = {field: getattr(resource, field) for field in validated_params if hasattr(resource, field)}
+        if getattr(resource, "id", None) is not None:
+            data["id"] = resource.id
+        return data
+
+
 class TestActionPreparation(unittest.TestCase):
     def _make_action(self):
         action = ExampleAction.__new__(ExampleAction)
@@ -770,6 +778,41 @@ def _make_resource_action(module, args=None, check_mode=False):
     action._display.verbosity = 0
     action._client = MagicMock()
     return action
+
+
+def test_run_marks_explicit_nulls_when_builder_is_overridden():
+    action = ExplicitFieldsAction.__new__(ExplicitFieldsAction)
+    action._task = MagicMock(args={"name": "resource", "value": None, "state": "present"}, check_mode=False)
+    action._display = MagicMock()
+    action._display.verbosity = 0
+    action._explicit_fields_to_send = frozenset({"name", "value"})
+    action._preserve_explicit_nulls_for_update = True
+    manager = MagicMock()
+    manager.execute.side_effect = [
+        {"id": 7, "name": "resource", "value": 3},
+        {"id": 7, "name": "resource", "value": None, "changed": True},
+    ]
+    prepared = {
+        "result": {},
+        "argspec": {"argument_spec": {"name": {}, "value": {}}},
+        "validated_params": {"name": "resource", "value": None, "state": "present"},
+        "resource_data": {"name": "resource", "value": None},
+        "write_only_data": {},
+        "manager": manager,
+    }
+
+    with patch.object(action, "_prepare_action", return_value=prepared):
+        result = action.run(task_vars={})
+
+    assert not result["failed"], result
+    update_call = manager.execute.call_args_list[-1].kwargs
+    assert update_call["operation"] == "update"
+    assert update_call["ansible_data"] == {
+        "name": "resource",
+        "value": None,
+        "id": 7,
+        "_platform_explicit_nulls": ["value"],
+    }
 
 
 @pytest.mark.parametrize(
