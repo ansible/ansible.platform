@@ -1,0 +1,6 @@
+---
+breaking_changes:
+  - role_user_assignment - remove the deprecated ``object_id`` option (deprecated since 2025-05-14, removal date 2026-05-20 has passed); use ``object_ids`` instead. The internal Gateway wire format is unaffected.
+bugfixes:
+  - role_user_assignment - preserve the resolved ``object_id`` output field for assignments created via ``object_ansible_id``, even though ``object_id`` is no longer an accepted input option.
+...

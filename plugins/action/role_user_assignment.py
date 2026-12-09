@@ -19,10 +19,7 @@ class ActionModule(BaseResourceActionPlugin):
     _WRITE_ONLY_FIELDS = frozenset({"object_ids"})
     _PRESERVE_RESULT_ID_FIELDS = frozenset({"object_id"})
     _MUTUALLY_EXCLUSIVE = [
-        ["object_id", "object_ids"],
-        ["object_id", "object_ansible_id"],
         ["object_ids", "object_ansible_id"],
-        ["object_id", "object_name"],
         ["object_ansible_id", "object_name"],
         ["user", "user_id"],
         ["user", "user_ansible_id"],
@@ -34,15 +31,15 @@ class ActionModule(BaseResourceActionPlugin):
         Custom run() for role_user_assignment.
 
         Supports three object-selection modes:
-        - object_id/object_ansible_id (scalar): standard path via the base class,
-          except state=exists, which shares the multi-object result contract.
+        - object_ansible_id (scalar): standard path via the base class, except
+          state=exists, which shares the multi-object result contract.
         - object_ids (list): iterate, resolving each entry -> object_id, then
           idempotent create/delete per object.
         - Neither: system-wide assignment, single-object path via the base class.
         """
         task_args = self._task.args
         state = task_args.get("state", "present")
-        has_scalar_selector = task_args.get("object_id") is not None or bool(task_args.get("object_ansible_id"))
+        has_scalar_selector = bool(task_args.get("object_ansible_id"))
         if not task_args.get("object_ids") and not (state == "exists" and has_scalar_selector):
             return super().run(tmp, task_vars)
 
@@ -66,14 +63,12 @@ class ActionModule(BaseResourceActionPlugin):
             check_mode = getattr(self._task, "check_mode", False)
             object_ids_raw = validated_params.get("object_ids") or []
             if state == "exists" and not object_ids_raw:
-                if validated_params.get("object_id") is not None:
-                    object_ids_raw = [{"object_id": validated_params["object_id"]}]
-                elif validated_params.get("object_ansible_id"):
+                if validated_params.get("object_ansible_id"):
                     object_ids_raw = [{"object_ansible_id": validated_params["object_ansible_id"]}]
 
             # ---- multi-object path: iterate over object_ids ------------------
             # Base data (role + user, shared across all assignments)
-            _skip = self._AUTH_PARAMS | {"object_ids", "state", "object_id", "object_ansible_id"}
+            _skip = self._AUTH_PARAMS | {"object_ids", "state", "object_ansible_id"}
             base_data = {k: v for k, v in validated_params.items() if v is not None and k not in _skip}
 
             all_changed = False
