@@ -21,13 +21,20 @@ verification behave exactly as on a directly reachable network: no
 validate_certs=False, no /etc/hosts, no root.
 
 The proxy accepts only the configured gateway host:port (arbitrary CONNECT
-would turn the control node into an open relay).
+would turn the control node into an open relay).  It may additionally require
+a token it alone knows: callers pass ``auth_token`` and only requests carrying
+``Proxy-Authorization: Basic <base64("tunnel:<token>")>`` are honored.  The
+token is held by the manager process that created the proxy and is never
+written to the environment or argv, so a random same-UID process cannot ride
+it just by reading the environment.
 """
 
 from __future__ import absolute_import, division, print_function
 
 __metaclass__ = type
 
+import base64
+import hmac
 import math
 import os
 import socket
@@ -57,6 +64,7 @@ class PlatformTunnel(object):
         ssh_args=None,
         connect_timeout=_DEFAULT_CONNECT_TIMEOUT,
         channel_command=None,
+        auth_token=None,
     ):
         """
         :param host: gateway DNS name the certificate is issued for.
@@ -69,6 +77,9 @@ class PlatformTunnel(object):
             the proxy header read has no timeout.
         :param channel_command: test hook - a command list with {host} and
             {port} placeholders, used instead of ssh to emulate `ssh -W`.
+        :param auth_token: if set, require a matching Proxy-Authorization
+            Basic header (username ``tunnel``) before any traffic is relayed.
+            Refuses with 407 otherwise.  Compare is constant time.
         """
         self.host = host
         self.port = int(port)
@@ -77,6 +88,11 @@ class PlatformTunnel(object):
         self.ssh_args = list(ssh_args or [])
         self.connect_timeout = connect_timeout
         self._channel_command = channel_command
+        self._auth_token = auth_token
+        if auth_token is not None:
+            self._expected_auth = "Basic " + base64.b64encode(("tunnel:%s" % auth_token).encode("utf-8")).decode("ascii")
+        else:
+            self._expected_auth = None
 
         self._listener = None
         self._thread = None
@@ -194,6 +210,9 @@ class PlatformTunnel(object):
             split_at = head.index(b"\r\n\r\n") + 4
             head_block, leftover = head[:split_at], head[split_at:]
             first_line, rest = head_block.split(b"\r\n", 1)
+            if self._expected_auth is not None and not _proxy_auth_ok(rest, self._expected_auth):
+                _auth_required(conn)
+                return
             parts = first_line.decode("latin-1").split()
             if len(parts) != 3:
                 _fail(conn, 400, "Bad Request")
@@ -325,6 +344,22 @@ class PlatformTunnel(object):
 
         with self._lock:
             self._children.discard(child)
+
+
+def _proxy_auth_ok(header_block, expected):
+    for line in header_block.split(b"\r\n"):
+        if b":" not in line:
+            continue
+        name, value = line.split(b":", 1)
+        if name.strip().lower() == b"proxy-authorization":
+            return hmac.compare_digest(value.strip().decode("latin-1"), expected)
+    return False
+
+
+def _auth_required(conn):
+    conn.sendall(
+        b'HTTP/1.1 407 Proxy Authentication Required\r\nProxy-Authenticate: Basic realm="gateway-tunnel"\r\nContent-Length: 0\r\nConnection: close\r\n\r\n'
+    )
 
 
 def _split_target(target):

@@ -218,21 +218,41 @@ def main():
                 raise ValueError("Cannot open an SSH tunnel without a Gateway hostname")
             _port = _parsed.port or (443 if _parsed.scheme == "https" else 80)
             _ssh_args = os.environ.get("ANSIBLE_PLATFORM_TUNNEL_SSH_ARGS") or ""
+            import secrets as _secrets
+
+            _token = _secrets.token_urlsafe(32)
             _tunnel = PlatformTunnel(
                 host=_parsed.hostname,
                 port=_port,
                 ssh_host=_tunnel_ssh_host,
                 ssh_args=shlex.split(_ssh_args),
+                auth_token=_token,
             )
             _proxy_url = _tunnel.start()
-            # Override inherited proxy settings and clear no_proxy, otherwise a
-            # pre-existing proxy would silently bypass the tunnel.
+            # The client (ansible Request -> urllib) resolves proxies via
+            # getproxies() at opener-build time.  Hand it a credentialed URL
+            # without ever writing the token to the environment, where
+            # same-UID processes could read it from /proc/<pid>/environ.
+            # Scoped to this spawned manager process only: the playbook and
+            # other controller processes are untouched.  ansible's Request
+            # offers no per-request proxy-credentials hook (only use_proxy),
+            # so this process-local patch is the supported-callable path.
+            import urllib.request as _urllib_request
+
+            _cred_proxy = "http://tunnel:%s@127.0.0.1:%d" % (_token, _tunnel.port_local)
+
+            def _get_tunnel_proxies():
+                return {"http": _cred_proxy, "https": _cred_proxy}
+
+            _urllib_request.getproxies = _get_tunnel_proxies
+            # Plain uncredentialed proxy for anything else that consults the
+            # environment; such clients get a 407 and fail closed.
             for _name in ("HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy"):
                 os.environ[_name] = _proxy_url
             for _name in ("NO_PROXY", "no_proxy"):
                 os.environ[_name] = ""
             with open(error_log, "a") as f:
-                f.write(f"SSH tunnel up via {_tunnel_ssh_host}: {_proxy_url}\n")
+                f.write(f"SSH tunnel up via {_tunnel_ssh_host} (authenticated proxy)\n")
                 f.flush()
 
         # Lazy-init: start the socket server first so the action plugin can connect
