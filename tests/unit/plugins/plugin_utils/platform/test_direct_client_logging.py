@@ -78,7 +78,8 @@ def test_gateway_settings_transport_log_omits_exception_text(caplog):
     """Direct transport failures are logged without their potentially sensitive text."""
     client = DirectHTTPClient.__new__(DirectHTTPClient)
     client.request_timeout = 10
-    client.requests_verify = True
+    client.verify_ssl = True
+    client.retry_config = None
     client._ansible_tls_kwargs = MagicMock(return_value={})
     client.session = MagicMock()
     client.session.open.side_effect = RuntimeError("transport echoed private-setting-value")
@@ -110,6 +111,7 @@ def test_gateway_settings_execute_log_omits_exception_text(caplog):
     client = DirectHTTPClient.__new__(DirectHTTPClient)
     client.registry = MagicMock()
     client.registry.get_service_for_module.return_value = "gateway"
+    client.cache = {}
     client.api_versions = {"gateway": "1"}
     client.get_api_version = MagicMock(return_value="1")
     client.loader = MagicMock()
