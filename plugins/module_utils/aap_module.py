@@ -10,16 +10,12 @@ import time
 # from ansible.module_utils._text import to_bytes, to_native, to_text
 # import os.path
 # from socket import gethostbyname
+from http.cookiejar import CookieJar
 from json import dumps, loads
+from urllib.error import HTTPError
+from urllib.parse import quote, urlencode, urlparse
 
 from ansible.module_utils.basic import AnsibleModule, env_fallback
-from ansible.module_utils.six import string_types
-from ansible.module_utils.six.moves.http_cookiejar import CookieJar
-
-# For Later
-# from ansible.module_utils.six import PY3
-from ansible.module_utils.six.moves.urllib.error import HTTPError
-from ansible.module_utils.six.moves.urllib.parse import quote, urlencode, urlparse
 from ansible.module_utils.urls import ConnectionError, Request, SSLValidationError  # fetch_file,
 
 # import email.mime.multipart
@@ -148,7 +144,7 @@ class AAPModule(AnsibleModule):
                     self.oauth_token = self.params.get("gateway_token")["token"]
                 else:
                     self.fail_json(msg="The provided dict in gateway_token did not properly contain the token entry")
-            elif isinstance(token_param, string_types):
+            elif isinstance(token_param, str):
                 self.oauth_token = self.params.get("gateway_token")
             else:
                 error_msg = "The provided gateway_token type was not valid ({0}). Valid options are str or dict.".format(type(token_param).__name__)
