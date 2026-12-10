@@ -97,25 +97,6 @@ options:
     type: bool
     default: true
 
-  authenticators:
-    description:
-      - B(Deprecated)
-      - This option is deprecated and will be removed in a release after 2026-05-20.
-      - For associating a user with authenticators, please use the associated_authenticators option.
-      - HORIZONTALLINE
-      - A list of authenticators to associate the user with
-    type: list
-    elements: int
-
-  authenticator_uid:
-    description:
-      - B(Deprecated)
-      - This option is deprecated and will be removed in a release after 2026-05-20.
-      - For specifying UIDs per authenticator, please use the associated_authenticators option.
-      - HORIZONTALLINE
-      - The UID to associate with this user's authenticators
-    type: str
-
   state:
     description:
       - Desired state of the user (CRUD-aligned).
