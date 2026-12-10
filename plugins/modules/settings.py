@@ -16,14 +16,17 @@ author: Sean Sullivan (@sean-m-sullivan)
 short_description: Modify automation platform gateway settings.
 description:
     - Modify automation platform gateway settings.
-    - The C(settings) input is not displayed in task logs.
+    - If Ansible displays task arguments, set task-level C(no_log) to C(true) to keep
+      values such as C(settings.SECRET_KEY) out of the task banner. Action-result
+      redaction cannot hide output emitted before the action runs.
     - Sensitive values in returned settings data are replaced with C($redacted$).
       The C($encrypted$) placeholder and non-sensitive setting values are preserved.
 options:
     settings:
       description:
         - A data structure to be sent into the settings endpoint.
-        - The input is not displayed in task logs.
+        - If task arguments are displayed, set task-level C(no_log) to C(true) to keep
+          this input out of the task banner.
       type: dict
       required: True
 extends_documentation_fragment: ansible.platform.auth
