@@ -8,6 +8,7 @@ __metaclass__ = type
 
 import traceback as _tb
 
+from ansible.errors import AnsibleError
 from ansible_collections.ansible.platform.plugins.action.base_action import BaseResourceActionPlugin
 from ansible_collections.ansible.platform.plugins.plugin_utils.ansible_models.role_user_assignment import AnsibleRoleUserAssignment
 
@@ -29,6 +30,15 @@ class ActionModule(BaseResourceActionPlugin):
         ["user_id", "user_ansible_id"],
     ]
     _REQUIRED_TOGETHER = [["object_name", "object_type"]]
+
+    def _validate_action_input(self):
+        """Require a non-empty portable object name/type pair."""
+        validated = super()._validate_action_input()
+        supplied = self._task.args
+        portable_fields = ("object_name", "object_type")
+        if any(field in supplied and not str(supplied[field] or "").strip() for field in portable_fields):
+            raise AnsibleError("object_name and object_type must both be non-empty when supplied")
+        return validated
 
     def run(self, tmp=None, task_vars=None):
         """
