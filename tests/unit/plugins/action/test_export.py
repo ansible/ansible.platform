@@ -327,6 +327,15 @@ class TestExportImportRoundTrip:
 
         assert cleaned == {"name": "Demo"}
 
+    def test_job_template_legacy_credential_aliases_are_not_exported(self):
+        cleaned = clean_resource(
+            {"name": "Demo JT", "inventory": "Default", "credential": 1, "vault_credential": 2, "credentials": [1, 2]},
+            {},
+            "job_templates",
+        )
+
+        assert cleaned == {"name": "Demo JT", "inventory": "Default", "credentials": [1, 2]}
+
 
 def test_default_environment_is_preserved_and_resolved():
     resource = {"name": "Project", "default_environment": 7}
