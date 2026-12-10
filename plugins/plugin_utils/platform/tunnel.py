@@ -22,6 +22,10 @@ validate_certs=False, no /etc/hosts, no root.
 
 The proxy accepts only the configured gateway host:port (arbitrary CONNECT
 would turn the control node into an open relay).
+
+The listener binds to 127.0.0.1. It is reachable by any other local process,
+but every accepted connection is subjected to a same-UID check (SO_PEERCRED,
+Linux only); anything whose UID cannot be confirmed is refused (fail closed).
 """
 
 from __future__ import absolute_import, division, print_function
@@ -31,6 +35,7 @@ __metaclass__ = type
 import math
 import os
 import socket
+import struct
 import subprocess
 import tempfile
 import threading
@@ -43,6 +48,44 @@ except ImportError:  # pragma: no cover - py2 guard
 
 _HEAD_LIMIT = 65536
 _DEFAULT_CONNECT_TIMEOUT = 15
+
+# struct ucred { pid_t pid; uid_t uid; gid_t gid; } - Linux SO_PEERCRED layout.
+_UCRED = struct.Struct("iII")
+
+try:
+    _OWNER_UID = os.getuid()
+except AttributeError:  # non-Unix
+    _OWNER_UID = None
+
+
+def _peer_uid(conn):
+    """
+    Return the UID of the process on the other end of a connected socket, or
+    None where it cannot be determined (platforms without SO_PEERCRED, or the
+    getsockopt failing). Callers must fail closed: treat None as "refuse".
+    """
+    try:
+        option = socket.SO_PEERCRED  # Linux only
+    except AttributeError:
+        return None
+    try:
+        raw = conn.getsockopt(socket.SOL_SOCKET, option, _UCRED.size)
+    except OSError:
+        return None
+    if len(raw) != _UCRED.size:
+        return None
+    try:
+        return _UCRED.unpack(raw)[1]
+    except struct.error:
+        return None
+
+
+def _same_uid(conn):
+    """Fail-closed same-UID check for accepted loopback sockets."""
+    if _OWNER_UID is None:
+        return False
+    peer = _peer_uid(conn)
+    return peer is not None and peer == _OWNER_UID
 
 
 class PlatformTunnel(object):
@@ -172,6 +215,14 @@ class PlatformTunnel(object):
                 if self._stopping:
                     return
                 time.sleep(0.05)
+                continue
+            if not _same_uid(conn):
+                # Local process owned by a different UID riding the SSH
+                # session to the Gateway. Refuse without speaking HTTP.
+                try:
+                    conn.close()
+                except OSError:
+                    pass
                 continue
             worker = threading.Thread(target=self._handle, args=(conn,))
             worker.daemon = True
