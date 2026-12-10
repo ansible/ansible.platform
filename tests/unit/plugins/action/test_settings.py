@@ -90,7 +90,7 @@ class TestSettingsAction(unittest.TestCase):
                 manager.execute.assert_called_once()
 
     def test_error_result_and_verbose_log_do_not_expose_exception_text(self):
-        action, _ = self._action(error=ValueError("request failed for submitted-secret"))
+        action = self._action(error=ValueError("request failed for submitted-secret"))[0]
         action._display.verbosity = 3
 
         result = action.run(task_vars={})
