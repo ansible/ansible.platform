@@ -28,6 +28,7 @@ class ActionModule(BaseResourceActionPlugin):
         ["user", "user_ansible_id"],
         ["user_id", "user_ansible_id"],
     ]
+    _REQUIRED_TOGETHER = [["object_name", "object_type"]]
 
     def run(self, tmp=None, task_vars=None):
         """
