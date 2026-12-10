@@ -560,6 +560,7 @@ class PlatformService(BaseAPIClient):
         ansible_data_dict = dict(ansible_data_dict)
         # Pop action-only flags before building the resource dataclass.
         explicit_null_fields = frozenset(ansible_data_dict.pop("_platform_explicit_nulls", ()))
+        include_nulls = ansible_data_dict.pop("_platform_enforced", False)
         force_update = ansible_data_dict.pop("_platform_force_update", False)
         check_mode = ansible_data_dict.pop("_platform_check_mode", False)
         if not isinstance(check_mode, bool):
@@ -579,6 +580,7 @@ class PlatformService(BaseAPIClient):
             api_version=service_version,
             service=service,
             operation=operation,
+            include_nulls_for_update=include_nulls,
             explicit_null_fields=explicit_null_fields,
             force_update=force_update,
             check_mode=check_mode,
@@ -703,10 +705,18 @@ class PlatformService(BaseAPIClient):
             missing = ", ".join(sorted(missing_required_fields))
             raise ValueError("Cannot update resource: required update field(s) unavailable from task and current resource data: %s" % missing)
 
+        # Enforced updates must clear omitted organization and credential
+        # associations after the merge restores values from the current resource.
         fields_to_null: set = {field for field in context.explicit_null_fields if field in user_unset_fields}
         for field in fields_to_null:
             if hasattr(api_data, field):
                 setattr(api_data, field, None)
+
+        if context.service == "gateway" and context.include_nulls_for_update:
+            for field in ("organization", "credential"):
+                if field in user_unset_fields and hasattr(api_data, field):
+                    setattr(api_data, field, None)
+                    fields_to_null.add(field)
 
         # After the merge, let the mixin declare which fields must be sent as
         # null to clear server-side values that are incompatible with the new

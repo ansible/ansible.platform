@@ -840,10 +840,9 @@ fields_to_null = mixin_class.get_fields_to_null_for_update(ansible_instance, exi
 api_data.update(fields_to_null)
 ```
 
-### Pattern 8: Sparse updates and explicit resets
+### Pattern 8: Gateway `state: enforced` vs `state: present` — Defaults reset behavior
 
-**`state: present`** (default) updates only fields supplied by the task.
-Unspecified optional fields remain unchanged on the server.
+**`state: present`** (default): Only specified fields are updated. Unspecified optional fields are left as-is.
 
 ```yaml
 - ansible.platform.authenticator_map:
@@ -851,15 +850,34 @@ Unspecified optional fields remain unchanged on the server.
     map_type: saml
     state: present
   # Only `name` and `map_type` are checked/updated.
-  # Existing optional fields remain unchanged.
+  # If `saml_auto_create_users` already exists with value true, it stays true.
 ```
 
-The collection does not infer API defaults for omitted fields. When a resource
-must be reset, pass the reset value explicitly in the task. Check mode returns
-`changed: true` when it predicts a change, but does not run the update or verify
-the reset value. After a normal run, read the resource to verify the reset.
-Reset values are resource-specific and should not be encoded in the shared
-state fragment.
+**Gateway `state: enforced`**: Unspecified optional fields are reset to supported API defaults. Use this when you want a clean, predictable state.
+
+```yaml
+- ansible.platform.authenticator_map:
+    name: my-map
+    map_type: saml
+    saml_url: https://idp.example.com
+    state: enforced
+  # Any other fields (e.g. saml_auto_create_users) are reset to defaults
+  # if not explicitly specified.
+```
+
+**Implementation in action plugin**:
+
+```python
+if state == "enforced":  # Gateway modules only
+    # Fill in defaults for fields not specified by user
+    api_data = manager.apply_defaults(self.MODULE_NAME, api_data)
+else:  # present
+    # Only send what the user specified; let existing values persist
+    api_data = {k: v for k, v in api_data.items() if v is not None}
+```
+
+Controller and EDA modules do not accept `state: enforced`; use explicit reset
+values with `state: present` for those services.
 
 ---
 

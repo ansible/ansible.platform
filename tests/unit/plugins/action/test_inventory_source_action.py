@@ -259,12 +259,12 @@ class TestInventorySourceAssociations(unittest.TestCase):
             numeric_is_id=False,
         )
 
-    def test_comparison_uses_resolved_source_project_id(self):
+    def test_enforced_comparison_uses_resolved_source_project_id(self):
         for current_id, expected_changed in ((42, False), ("42", False), (15, True), ("15", True)):
             with self.subTest(current_id=current_id):
                 action = ActionModule.__new__(ActionModule)
                 action._task = MagicMock()
-                action._task.args = {"state": "present"}
+                action._task.args = {"state": "enforced"}
                 manager = MagicMock()
                 manager.execute.return_value = {"id": 30, "source_project": current_id}
                 manager.lookup_resource_id.return_value = 42

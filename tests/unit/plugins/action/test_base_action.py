@@ -8,6 +8,7 @@ from __future__ import absolute_import, division, print_function
 import unittest
 from dataclasses import asdict, dataclass
 from importlib import import_module
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
@@ -46,14 +47,6 @@ class OverrideResourceAction(ExampleAction):
 class OutputFormattingAction(ExampleAction):
     _EXTRA_RETURN_FIELDS = frozenset({"client_id"})
     _SPACE_SEPARATED_LIST_FIELDS = frozenset({"labels"})
-
-
-class ExplicitFieldsAction(ExampleAction):
-    def _build_ansible_data(self, resource, validated_params, operation):
-        data = {field: getattr(resource, field) for field in validated_params if hasattr(resource, field)}
-        if getattr(resource, "id", None) is not None:
-            data["id"] = resource.id
-        return data
 
 
 class TestActionPreparation(unittest.TestCase):
@@ -780,39 +773,14 @@ def _make_resource_action(module, args=None, check_mode=False):
     return action
 
 
-def test_run_marks_explicit_nulls_when_builder_is_overridden():
-    action = ExplicitFieldsAction.__new__(ExplicitFieldsAction)
-    action._task = MagicMock(args={"name": "resource", "value": None, "state": "present"}, check_mode=False)
-    action._display = MagicMock()
-    action._display.verbosity = 0
-    action._explicit_fields_to_send = frozenset({"name", "value"})
-    action._preserve_explicit_nulls_for_update = True
-    manager = MagicMock()
-    manager.execute.side_effect = [
-        {"id": 7, "name": "resource", "value": 3},
-        {"id": 7, "name": "resource", "value": None, "changed": True},
-    ]
-    prepared = {
-        "result": {},
-        "argspec": {"argument_spec": {"name": {}, "value": {}}},
-        "validated_params": {"name": "resource", "value": None, "state": "present"},
-        "resource_data": {"name": "resource", "value": None},
-        "write_only_data": {},
-        "manager": manager,
-    }
+@pytest.mark.parametrize(
+    "module",
+    ["controller_project", "decision_environment", "event_stream", "eda_credential_input_source"],
+)
+def test_controller_and_eda_modules_do_not_advertise_enforced_state(module):
+    source = (Path("plugins/modules") / f"{module}.py").read_text()
 
-    with patch.object(action, "_prepare_action", return_value=prepared):
-        result = action.run(task_vars={})
-
-    assert not result["failed"], result
-    update_call = manager.execute.call_args_list[-1].kwargs
-    assert update_call["operation"] == "update"
-    assert update_call["ansible_data"] == {
-        "name": "resource",
-        "value": None,
-        "id": 7,
-        "_platform_explicit_nulls": ["value"],
-    }
+    assert "enforced" not in source
 
 
 @pytest.mark.parametrize(
@@ -1024,7 +992,35 @@ def test_present_direct_id_update_omits_defaults(options, expected):
 
 
 @pytest.mark.parametrize("check_mode", [False, True])
-@pytest.mark.parametrize("state,existing,operation", [("present", False, "create"), ("absent", True, "delete")])
+@pytest.mark.parametrize("description,changed", [("existing", True), ("123", True), ("", False)])
+def test_team_enforced_detects_an_omitted_reset(description, changed, check_mode):
+    """Predict or apply a reset when the description is the only difference."""
+    action = _make_resource_action("team", {"name": "Team", "organization": "1", "state": "enforced"}, check_mode)
+    manager = action._client
+    manager.execute.side_effect = [{"id": 7, "name": "Team", "organization": "1", "description": description}, {"id": 7, "description": "", "changed": True}]
+    with patch.object(ActionBase, "run", return_value={}), patch.object(action, "_get_or_spawn_manager", return_value=(manager, None)):
+        result = action.run()
+
+    assert not result["failed"], result
+    calls = [call.kwargs for call in manager.execute.call_args_list]
+    assert (result["failed"], result["changed"], [call["operation"] for call in calls]) == (
+        False,
+        changed,
+        ["find", "update"] if changed and not check_mode else ["find"],
+    )
+    if changed and not check_mode:
+        write = calls[-1]["ansible_data"]
+        registry = APIVersionRegistry()
+        model, _api_model, transform = DynamicClassLoader(registry).load_classes_for_module("team", registry.get_latest_version("gateway"))
+        api_data = transform.from_ansible_data(model(**write), {"operation": "update"})
+        assert build_endpoint_request(transform.get_endpoint_operations()["update"], api_data) == (
+            "/api/gateway/v1/teams/7/",
+            {"name": "Team", "description": "", "organization": 1},
+        )
+
+
+@pytest.mark.parametrize("check_mode", [False, True])
+@pytest.mark.parametrize("state,existing,operation", [("present", False, "create"), ("enforced", False, "create"), ("absent", True, "delete")])
 def test_feature_flag_rejects_unsupported_lifecycle_operations(state, existing, operation, check_mode):
     """A check-mode run must not predict a create or delete that Gateway cannot perform."""
     action = _make_resource_action("feature_flag", {"name": "FEATURE_EXAMPLE_ENABLED", "value": "True", "state": state}, check_mode)

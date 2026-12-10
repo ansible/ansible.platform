@@ -113,6 +113,19 @@
         that:
           - flag_disable_again is not changed
 
+    # Test enforced state
+    - name: Enforce feature flag state
+      ansible.platform.feature_flag:
+        name: "{{ test_flag_name }}"
+        value: "True"
+        state: enforced
+      register: flag_enforce
+
+    - name: Assert that enforcing changes the system
+      ansible.builtin.assert:
+        that:
+          - flag_enforce is changed
+          - flag_enforce.value == "True"
 
     # Test check mode
     - name: Test check mode

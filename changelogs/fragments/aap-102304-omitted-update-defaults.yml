@@ -5,6 +5,7 @@ bugfixes:
     authenticators, authenticator maps, HTTP ports, routes, services, UI plugin routes,
     execution environments, and decision environments with state=present. Creation
     continues to use the existing defaults.
+  - Detect drift in supported Gateway omitted text fields during enforced updates and check mode.
   - Keep user existence checks read-only when the task includes the platform auditor option.
   - Report unsupported feature flag creation or deletion consistently in check mode and apply.
 ...

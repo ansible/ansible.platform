@@ -23,7 +23,7 @@ import tempfile
 import time
 import traceback
 from collections import ChainMap
-from dataclasses import asdict
+from dataclasses import asdict, fields
 from pathlib import Path
 from typing import Any, Dict, NamedTuple, Optional, Tuple, Union
 
@@ -261,9 +261,15 @@ class BaseResourceActionPlugin(ActionBase):
     # Subclasses should override this with module-specific write-only fields.
     _WRITE_ONLY_FIELDS: frozenset = frozenset()
 
-    # For these fields, keep the declared defaults for create.
+    # For these fields, keep the declared defaults for create and enforced.
     # A present update uses only values supplied by the caller.
     _DEFAULT_FIELDS_TO_OMIT_ON_UPDATE: frozenset[str] = frozenset()
+
+    # Fields whose API transforms already clear an omitted value to an empty string.
+    _ENFORCED_EMPTY_STRING_FIELDS: frozenset[str] = frozenset()
+
+    # Fields whose API update hook clears an omitted value to null.
+    _ENFORCED_NULL_FIELDS: frozenset[str] = frozenset()
 
     # Some resources expose updates and lookups but have immutable lifecycles.
     _UNSUPPORTED_OPERATIONS: frozenset[str] = frozenset()
@@ -1414,6 +1420,7 @@ class BaseResourceActionPlugin(ActionBase):
           present -> find by LOOKUP_FIELD; update if found, create if not
           absent -> find by LOOKUP_FIELD; delete if found, no-op if not
           exists -> find; return exists=True/False without changes
+          enforced -> find; merge declared fields; update or create
           check_mode is honoured for create / update / delete
 
         Args:
@@ -1480,6 +1487,7 @@ class BaseResourceActionPlugin(ActionBase):
                     explicitly_null = field in resource_data and resource_data[field] is None
                     if not explicitly_null and all(self._task.args.get(name) is None for name in option_names):
                         omitted_defaults.add(field)
+            text_reset_only = False
             # ---- present: idempotent create (find -> compare ->  update only if changed) -----
             if operation == "create" and state == "present":
                 try:
@@ -1535,6 +1543,60 @@ class BaseResourceActionPlugin(ActionBase):
                     )
                     return result
 
+            # ---- enforced: find -> merge declared fields -> update/create ----
+            if operation == "enforced":
+                argspec_fields = set(argspec.get("argument_spec", {}).keys())
+                try:
+                    find_result = self._find_existing_resource(manager, resource_data)
+                except Exception as exc:
+                    if not self._is_resource_not_found(exc):
+                        raise
+                    find_result = None
+                if find_result and find_result.get("id"):
+                    merged = {}
+                    for k in argspec_fields:
+                        if k in self._AUTH_PARAMS:
+                            continue
+                        if k in validated_params:
+                            merged[k] = validated_params[k]
+                        elif k == self.LOOKUP_FIELD:
+                            merged[k] = find_result.get(k) or lookup_val
+                        else:
+                            merged[k] = None
+                    for ro in self._READ_ONLY_FIELDS:
+                        if ro in find_result:
+                            merged[ro] = find_result[ro]
+                    merged.setdefault(self.LOOKUP_FIELD, lookup_val)
+                    # The comparison must account for the same omitted fields that
+                    # the API transform clears during an enforced update.
+                    fields_to_clear = {
+                        field for field in self._ENFORCED_EMPTY_STRING_FIELDS if merged.get(field) is None and find_result.get(field) not in (None, "")
+                    }
+                    needs_null_reset = any(merged.get(field) is None and find_result.get(field) is not None for field in self._ENFORCED_NULL_FIELDS)
+                    supplied_fields_changed = self._should_update(merged, find_result)
+                    if not fields_to_clear and not needs_null_reset and not supplied_fields_changed:
+                        flat_fields, extra_flat = self._format_resource_output(find_result, argspec)
+                        result.update(
+                            {
+                                **flat_fields,
+                                **extra_flat,
+                                "changed": False,
+                                "failed": False,
+                                self.MODULE_NAME: flat_fields,
+                            }
+                        )
+                        return result
+                    text_reset_only = not supplied_fields_changed and not needs_null_reset
+                    if text_reset_only:
+                        # Send the verified clears explicitly without triggering other
+                        # legacy null resets on a path that previously did no write.
+                        merged.update(dict.fromkeys(fields_to_clear, ""))
+                    model_fields = {field.name for field in fields(resource) if field.init}
+                    resource = self._build_resource({key: value for key, value in merged.items() if key in model_fields})
+                    operation = "update"
+                else:
+                    operation = "create"
+
             if operation in self._UNSUPPORTED_OPERATIONS:
                 raise AnsibleError(f"{self.MODULE_NAME} does not support the {operation} operation")
 
@@ -1550,6 +1612,9 @@ class BaseResourceActionPlugin(ActionBase):
             if operation == "update":
                 for field in omitted_defaults:
                     ansible_data.pop(field, None)
+            if operation == "update" and state == "enforced" and not text_reset_only:
+                ansible_data["_platform_enforced"] = True
+
             if self._task.check_mode and operation in ("create", "update", "delete"):
                 if operation == "delete":
                     resource_id = getattr(resource, "id", None)
@@ -1648,7 +1713,8 @@ class BaseResourceActionPlugin(ActionBase):
             args: Module arguments
 
         Returns:
-            str: Operation name ('create', 'update', 'delete', 'find').
+            str: Operation name ('create', 'update', 'delete', 'find', 'enforced').
+            'enforced' is handled by the action plugin (find then merge and create/update).
         """
         state = args.get("state", "present")
 
@@ -1660,5 +1726,7 @@ class BaseResourceActionPlugin(ActionBase):
             return "create"
         elif state in ("exists", "find", "gathered"):
             return "find"
+        elif state in ("enforced", "merged"):
+            return "enforced"
         else:
             raise AnsibleError(f"Unknown state: {state}")

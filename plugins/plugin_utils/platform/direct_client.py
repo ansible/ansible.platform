@@ -870,6 +870,7 @@ class DirectHTTPClient(BaseAPIClient):
         ansible_data_dict = dict(ansible_data_dict)
         # Pop action-only flags before building the resource dataclass.
         explicit_null_fields = frozenset(ansible_data_dict.pop("_platform_explicit_nulls", ()))
+        include_nulls = ansible_data_dict.pop("_platform_enforced", False)
         force_update = ansible_data_dict.pop("_platform_force_update", False)
         check_mode = ansible_data_dict.pop("_platform_check_mode", False)
         if not isinstance(check_mode, bool):
@@ -886,6 +887,7 @@ class DirectHTTPClient(BaseAPIClient):
             api_version=service_version,
             service=service,
             operation=operation,
+            include_nulls_for_update=include_nulls,
             explicit_null_fields=explicit_null_fields,
             force_update=force_update,
             check_mode=check_mode,

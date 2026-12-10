@@ -136,6 +136,7 @@ class TransformContext:
     operation: str  # 'create', 'update', 'delete', 'find'
     api_version: str  # e.g. '1'
     check_mode: bool = False
+    include_nulls_for_update: bool = False  # Gateway enforced updates may include null fields
 ```
 
 ---
@@ -568,7 +569,7 @@ All three methods delegate HTTP work to abstract `_get_json()`/`_post_json()` me
 
 **Three timeouts distinguished**:
 
-| Name | Default | What it bounds | Controlled by |
+| Name | Default | What it bounds | Enforced by |
 |------|---------|---------------|-------------|
 | `request_timeout` | 10s | A single HTTP request | Socket layer |
 | `idle_timeout` | 3600s | Manager process lifetime | Monitor thread, `os._exit(0)` |
@@ -737,6 +738,7 @@ def _detect_operation(self, args: dict) -> str:
         "present": "create_or_update",
         "absent": "delete",
         "exists": "find",
+        "enforced": "enforced",
     }[state]
 ```
 

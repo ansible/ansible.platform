@@ -16,7 +16,7 @@ short_description: Edit an existing gateway service key.
 description:
     - Edit an existing automation platform gateway service key.
     - Gateway no longer supports creating service keys through its API.
-    - If C(present) is used with a missing key, the module attempts to create it and Gateway returns an error.
+    - If C(present) or C(enforced) is used with a missing key, the module attempts to create it and Gateway returns an error.
     - Deprecated creation parameters are ignored when editing an existing key.
 options:
     name:

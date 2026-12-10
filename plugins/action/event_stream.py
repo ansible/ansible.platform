@@ -38,7 +38,16 @@ class ActionModule(BaseResourceActionPlugin):
     _MUTABLE_FK_FIELDS = frozenset({"credential_name", "organization_name"})
 
     def _prepare_action(self, tmp: object = None, task_vars: Optional[dict] = None) -> dict:
-        """Keep the documented forward_events default from becoming an update request."""
+        """Keep the documented forward_events default from becoming an update request.
+
+        Args:
+            tmp: Temporary directory passed through to the base action.
+            task_vars: Ansible task variables used to initialize the manager.
+
+        Returns:
+            dict: Prepared inputs with forward_events omitted when it was not
+                explicitly set.
+        """
         prepared = super()._prepare_action(tmp, task_vars)
         if "forward_events" not in self._task.args:
             prepared["resource_data"].pop("forward_events", None)

@@ -49,6 +49,9 @@ class ServiceTypeTransformMixin_v1(BaseTransformMixin):
         _logout_path = getattr(ansible_instance, "logout_path", None)
         _service_index_path = getattr(ansible_instance, "service_index_path", None)
         op = getattr(context, "operation", None) if isinstance(context, TransformContext) else context.get("operation")
+        include_nulls = (
+            getattr(context, "include_nulls_for_update", False) if isinstance(context, TransformContext) else context.get("include_nulls_for_update", False)
+        )
 
         if op == "create":
             api_data["name"] = name or new_name
@@ -62,6 +65,8 @@ class ServiceTypeTransformMixin_v1(BaseTransformMixin):
             val = getattr(ansible_instance, field, None)
             if val is not None:
                 api_data[field] = val
+            elif op == "update" and include_nulls:
+                api_data[field] = ""
 
         for field in ("id", "created", "modified", "url"):
             val = getattr(ansible_instance, field, None)

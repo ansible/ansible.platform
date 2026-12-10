@@ -69,7 +69,9 @@
             "state": {
               "choices": {
                 "removed": [],
-                "added": [],
+                "added": [
+                  "enforced"
+                ],
                 "severity": "safe"
               }
             }
@@ -134,7 +136,9 @@
             "state": {
               "choices": {
                 "removed": [],
-                "added": [],
+                "added": [
+                  "enforced"
+                ],
                 "severity": "safe"
               }
             }
@@ -265,7 +269,9 @@
             "state": {
               "choices": {
                 "removed": [],
-                "added": [],
+                "added": [
+                  "enforced"
+                ],
                 "severity": "safe"
               }
             }
@@ -349,7 +355,9 @@
               "state": {
                 "choices": {
                   "removed": [],
-                  "added": [],
+                  "added": [
+                    "enforced"
+                  ],
                   "severity": "safe"
                 }
               }
@@ -530,7 +538,9 @@
             "state": {
               "choices": {
                 "removed": [],
-                "added": [],
+                "added": [
+                  "enforced"
+                ],
                 "severity": "safe"
               }
             }

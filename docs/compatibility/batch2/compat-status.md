@@ -76,6 +76,7 @@ These entries describe the current migration contract. They must be carried into
 | Token scope type and choices | Review-level type change; safe choice additions | Platform accepts a list and adds `openid`/`roles`. Legacy single-string `read` and `write` inputs still work through Ansible coercion; the legacy adapted runtime and native token tests cover these inputs. |
 | Finish timestamp result key | Review-level return change with a concrete migration requirement | Legacy `job_wait.finished` is a timestamp; platform `finished` is boolean and the timestamp is `finished_at`. Project-update timing uses the same naming. Change timestamp consumers to `finished_at`. The tested Ansible core action-result model declares `finished` as boolean, supporting this naming choice. |
 | Error wording and auxiliary fields | Review-level error contract change | Use task success/failure and resource state rather than exact legacy strings. For example, group lookup failures do not provide the legacy `total_results` field. The legacy message/payload assertions were recorded separately, not treated as successful unchanged scenarios. |
+| Nested CRUD resource results and `enforced` state | Safe additions | Platform adds nested resource dictionaries and the documented Gateway `enforced` state. These additions alone do not prove parity; ordinary legacy changed/idempotency checks and native nested-result assertions were executed separately. |
 
 ### Open: legacy workflow graph options
 

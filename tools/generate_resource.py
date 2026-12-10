@@ -565,19 +565,21 @@ def gen_module(res: ResourceSpec) -> str:
       type: {ansible_type}
       description: {desc}""")
 
-    opt_lines.append("""\
-    state:
-      description:
-        - Desired state of the resource.
-        - C(present) ensures the resource exists.
-        - C(absent) removes the resource.
-        - C(exists) returns exists=True/False without making changes.
-      type: str
-      default: present
-      choices: [present, absent, exists]""")
+    state_description = [
+        "        - Desired state of the resource.",
+        "        - C(present) ensures the resource exists.",
+        "        - C(absent) removes the resource.",
+        "        - C(exists) returns exists=True/False without making changes.",
+    ]
+    state_choices = "[present, absent, exists]"
+    if res.service_label == "gateway":
+        state_description.append("        - C(enforced) applies supported Gateway defaults and reset rules.")
+        state_choices = "[present, absent, exists, enforced]"
+    opt_lines.append(
+        "    state:\n      description:\n" + "\n".join(state_description) + f"\n      type: str\n      default: present\n      choices: {state_choices}"
+    )
 
     opts_block = "\n".join(opt_lines)
-
     return f'''\
 #!/usr/bin/python
 # coding: utf-8 -*-
@@ -627,6 +629,12 @@ RETURN = """
 
 def gen_action(res: ResourceSpec) -> str:
     """Generate plugins/action/{resource}.py"""
+
+    enforced_operation_block = ""
+    enforced_flag_block = ""
+    if res.service_label == "gateway":
+        enforced_operation_block = '            if operation == "enforced":\n                operation = "update"\n'
+        enforced_flag_block = '            if operation == "update" and state == "enforced":\n                ansible_data["_platform_enforced"] = True\n'
 
     return f'''\
 #!/usr/bin/env python
@@ -766,8 +774,9 @@ class ActionModule(BaseResourceActionPlugin):
                     }})
                     return result
 
+            {enforced_operation_block}
             ansible_data = asdict(resource)
-
+{enforced_flag_block}
             # --- check mode --------------------------------------------------
             if self._task.check_mode and operation in ("create", "update", "delete"):
                 if operation == "delete":

@@ -43,7 +43,7 @@ class ActionModule(BaseResourceActionPlugin):
 
         # Fetch global settings to determine the floor values.
         # Fall back to schema defaults on any error (e.g. permissions) so that
-        # the most conservative floor is always applied.
+        # the most conservative floor is always enforced.
         global_settings = {}
         try:
             settings_result = self._client.execute(

@@ -2147,7 +2147,7 @@ The CasC team maintains `casc_instance` facts and role integration. Notify them 
    - OAuth flow changes
 
 4. **State behavior changes:**
-   - New states added (`exists`)
+   - New states added (`enforced`, `exists`)
    - State semantics changed
 
 **How to notify:**
@@ -2225,6 +2225,7 @@ open htmlcov/index.html
 **Optional but recommended:**
 
 5. ⚠️ **Exists** - `state: exists` check
+6. ⚠️ **Enforced** - `state: enforced` if supported
 7. ⚠️ **Error handling** - Invalid parameters
 
 **Molecule test quality:**

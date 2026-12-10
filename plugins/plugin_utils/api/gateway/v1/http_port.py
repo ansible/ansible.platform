@@ -47,6 +47,9 @@ class HttpPortTransformMixin_v1(BaseTransformMixin):
         use_https = getattr(ansible_instance, "use_https", None)
         is_api_port = getattr(ansible_instance, "is_api_port", None)
         op = getattr(context, "operation", None) if isinstance(context, TransformContext) else context.get("operation")
+        include_nulls = (
+            getattr(context, "include_nulls_for_update", False) if isinstance(context, TransformContext) else context.get("include_nulls_for_update", False)
+        )
 
         if op == "create":
             api_data["name"] = name or new_name
@@ -61,6 +64,8 @@ class HttpPortTransformMixin_v1(BaseTransformMixin):
 
         if number is not None:
             api_data["number"] = number
+        elif op == "update" and include_nulls:
+            api_data["number"] = None
 
         if op == "create":
             api_data["use_https"] = False if use_https is None else use_https

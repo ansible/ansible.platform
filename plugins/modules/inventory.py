@@ -107,7 +107,7 @@ seealso:
   - module: awx.awx.inventory
 
 extends_documentation_fragment:
-  - ansible.platform.state
+  - ansible.platform.state_crud
   - ansible.platform.auth
 ...
 """
