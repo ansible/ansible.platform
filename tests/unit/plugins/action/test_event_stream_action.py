@@ -405,7 +405,7 @@ class TestEventStreamActionCRUD(unittest.TestCase):
         self.assertIs(update_call.kwargs["ansible_data"]["forward_events"], False)
 
     def test_create_fails_when_required_references_missing(self):
-        """credential_name/organization_name are resolved by the transform's
+        """credential_name/organization_name are enforced by the transform's
         from_ansible_data() (see TestEventStreamTransform), not by DOCUMENTATION's
         required_if -- that construct breaks ansible-doc rendering and isn't used
         anywhere else in this collection. This only verifies the action plugin

@@ -809,6 +809,13 @@ class AAPModule(AnsibleModule):
             else:
                 self.fail_json(msg="Unable to delete {0}: {1}".format(item_name, response["status_code"]))
 
+    def get_enforced_defaults(self, endpoint, *args, **kwargs):
+        endpoint_defaults = self.make_request("OPTIONS", self.build_url(endpoint))["json"]["actions"]["POST"]
+
+        self.fail_json(msg="This is not yet implemented due to missing defaults: {error}".format(error=endpoint_defaults))
+        # default_fields[endpoint]['new_fields'], default_fields[endpoint]['association_fields']
+        return endpoint_defaults
+
     @staticmethod
     def fields_could_be_same(old_field, new_field):
         """Treating $encrypted$ as a wild card,

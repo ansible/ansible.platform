@@ -49,7 +49,7 @@ seealso:
   - module: ansible.controller.notification_template
   - module: awx.awx.notification_template
 extends_documentation_fragment:
-  - ansible.platform.state
+  - ansible.platform.state_crud
   - ansible.platform.auth
 ...
 """

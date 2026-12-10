@@ -409,8 +409,8 @@ These standards apply to all agent-generated code. Violations will fail CI.
 **Docstrings**: Modules must have `DOCUMENTATION` and `EXAMPLES`. Classes and non-trivial methods should have docstrings. Obvious one-liners do not need comments.
 
 **No magic strings**: Version numbers, operation names, and state values must match the exact strings used by the framework:
-- Operations: `'create'`, `'update'`, `'delete'`, `'find'`
-- States: `'present'`, `'absent'`, `'exists'`
+- Operations: `'create'`, `'update'`, `'delete'`, `'find'`, `'enforced'`
+- States: Gateway modules use `'present'`, `'absent'`, `'exists'`, `'enforced'`; Controller and EDA modules use `'present'`, `'absent'`, `'exists'`
 
 **Type hints**: All method signatures must have type hints. Return types required.
 

@@ -61,6 +61,7 @@
           value: "True"
         - name: FEATURE_EXAMPLE_TWO_ENABLED
           value: "False"
+          state: enforced  # Ensure exact value
       when: false  # Set to true to run this example
       register: bulk_updates
 

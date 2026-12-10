@@ -38,7 +38,7 @@ options:
       description: List of permission strings to associate with the role (e.g., awx.view_inventory)
     state:
       type: str
-      choices: [present, absent, exists]
+      choices: [present, absent, exists, enforced]
       default: present
       description: Desired state of the role definition
 

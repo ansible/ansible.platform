@@ -219,7 +219,7 @@ explicitly shut down.
 
 The collection has three timeouts with overlapping names. This section disambiguates them:
 
-| Name | Default | What it bounds | Controlled by |
+| Name | Default | What it bounds | Enforced by |
 |------|---------|---------------|-------------|
 | `request_timeout` | 10s | A single HTTP request | Socket layer (`timeout=` kwarg) |
 | `idle_timeout` | 3600s | Manager process lifetime (no RPC traffic) | Monitor thread → `os._exit(0)` |

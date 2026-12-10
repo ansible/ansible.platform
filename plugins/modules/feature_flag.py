@@ -26,7 +26,7 @@ options:
       description:
         - The value to set for the feature flag.
         - For boolean conditions, use 'True' or 'False'.
-        - Only applicable when state is 'present'.
+        - Only applicable when state is 'present' or 'enforced'.
         - Required when modifying feature flags.
       type: str
     state:
@@ -36,7 +36,8 @@ options:
         - Use 'exists' to check if the feature flag exists without modifying it.
         - A missing flag returns C(exists=false).
         - C(absent) succeeds when the flag already does not exist. Gateway does not support deleting an existing flag.
-      choices: ["present", "absent", "exists"]
+        - Use 'enforced' to ensure the feature flag value matches exactly.
+      choices: ["present", "absent", "exists", "enforced"]
       default: "exists"
       type: str
 
@@ -61,6 +62,12 @@ EXAMPLES = """
     name: FEATURE_EXAMPLE_ENABLED
     value: "False"
     state: present
+
+- name: Ensure a feature flag has a specific value
+  ansible.platform.feature_flag:
+    name: FEATURE_CUSTOM_SETTING_ENABLED
+    value: "custom_value"
+    state: enforced
 ...
 """
 
