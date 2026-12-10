@@ -58,7 +58,7 @@ class EventStreamTransformMixin_v1(BaseTransformMixin):
 
         if op == "create":
             api_data["name"] = name or new_name or ""
-        elif op in ("update",):
+        elif op == "update":
             if new_name is not None:
                 api_data["name"] = new_name
             elif name is not None and not str(name).strip().isdigit():

@@ -6,7 +6,7 @@ the framework.
 
 from dataclasses import asdict, dataclass, is_dataclass
 from dataclasses import field as dataclass_field
-from typing import TYPE_CHECKING, Any, Dict, List, Optional, Set
+from typing import TYPE_CHECKING, Any, Dict, FrozenSet, List, Optional, Set
 
 if TYPE_CHECKING:
     from requests import Session
@@ -109,7 +109,7 @@ class TransformContext:
     service: str = "gateway"
     operation: Optional[str] = None
     include_nulls_for_update: bool = False
-    explicit_null_fields: frozenset[str] = frozenset()
+    explicit_null_fields: FrozenSet[str] = frozenset()
     force_update: bool = False
     current_api_data: Optional[Dict[str, Any]] = None
     check_mode: bool = False
