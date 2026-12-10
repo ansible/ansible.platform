@@ -1,0 +1,4 @@
+---
+bugfixes:
+  - schedule - restore the schedule_rrule lookup plugin migrated from awx.awx.
+...
