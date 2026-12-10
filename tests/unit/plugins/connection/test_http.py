@@ -22,10 +22,15 @@ Covers:
 
 from __future__ import absolute_import, division, print_function
 
+import socket
+import sys
+import threading
 from unittest.mock import MagicMock, patch
 
+import pytest
 from ansible_collections.ansible.platform.plugins.connection.http import Connection
 from ansible_collections.ansible.platform.plugins.plugin_utils.platform.config import GatewayConfig
+from ansible_collections.ansible.platform.plugins.plugin_utils.platform.tunnel import PlatformTunnel
 
 HTTP_MODULE = "ansible_collections.ansible.platform.plugins.connection.http"
 
@@ -516,3 +521,26 @@ def test_connection_close_does_not_touch_the_tunnel():
     """close() must leave the tunnel alone: the manager owns it and still needs it."""
     conn = _make_connection()
     conn.close()  # Must not raise and must not stop anything.
+
+
+@pytest.mark.parametrize("child_response", [b"", b"abc"])
+def test_connect_closes_when_channel_exits(child_response):
+    gateway = "gateway.invalid"
+    command = f"import sys; sys.stdin.buffer.read(1); sys.stdout.buffer.write({child_response!r}); sys.exit({0 if child_response else 255})"
+    tunnel = PlatformTunnel(gateway, 443, channel_command=[sys.executable, "-c", command])
+    client, proxy = socket.socketpair()
+    worker = threading.Thread(target=tunnel._handle, args=(proxy,), daemon=True)
+    worker.start()
+    try:
+        with client, client.makefile("rb") as stream:
+            client.settimeout(2)
+            client.sendall(f"CONNECT {gateway}:443 HTTP/1.1\r\nHost: {gateway}:443\r\n\r\n".encode())
+            assert stream.readline() == b"HTTP/1.1 200 Connection established\r\n"
+            assert stream.readline() == b"\r\n"
+            client.sendall(b"x")
+            assert stream.read() == child_response
+    finally:
+        worker.join(timeout=3)
+        tunnel.stop()
+    assert not worker.is_alive()
+    assert not tunnel._children

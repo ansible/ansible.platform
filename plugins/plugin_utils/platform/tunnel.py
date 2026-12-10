@@ -299,6 +299,12 @@ class PlatformTunnel(object):
         writer.daemon = True
         writer.start()
         downstream()
+        # Wake the upstream worker if the SSH channel closes while the client
+        # is still waiting for a response.
+        try:
+            conn.shutdown(socket.SHUT_RDWR)
+        except OSError:
+            pass
         writer.join(timeout=5)
 
         with self._lock:
