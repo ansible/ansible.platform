@@ -523,6 +523,98 @@ def test_connection_close_does_not_touch_the_tunnel():
     conn.close()  # Must not raise and must not stop anything.
 
 
+@pytest.mark.parametrize(
+    "host, forwarding_target",
+    [
+        ("gateway.example.com", "gateway.example.com:8443"),
+        ("192.0.2.1", "192.0.2.1:8443"),
+        ("::1", "[::1]:8443"),
+    ],
+)
+def test_ssh_forwarding_target(host, forwarding_target):
+    tunnel = PlatformTunnel(host, 8443, ssh_host="gateway-ssh")
+
+    with patch("ansible_collections.ansible.platform.plugins.plugin_utils.platform.tunnel.subprocess.Popen") as popen:
+        tunnel._spawn(host, 8443)
+
+    assert popen.call_args.args[0] == ["ssh", "-o", "ConnectTimeout=15", "-W", forwarding_target, "gateway-ssh"]
+
+
+def test_ssh_connect_timeout_preserves_explicit_option():
+    tunnel = PlatformTunnel("gateway.example.com", 8443, ssh_args=["-o", "ConnectTimeout=2", "-o", "ControlMaster=no"])
+
+    with patch("ansible_collections.ansible.platform.plugins.plugin_utils.platform.tunnel.subprocess.Popen") as popen:
+        tunnel._spawn("gateway.example.com", 8443)
+
+    # OpenSSH uses the first value of ConnectTimeout on the command line.
+    assert popen.call_args.args[0][1:7] == ["-o", "ConnectTimeout=2", "-o", "ControlMaster=no", "-o", "ConnectTimeout=15"]
+
+
+@pytest.mark.parametrize("connect_timeout, ssh_timeout", [(3, 3), (1.5, 2), (0, 1), (None, 15)])
+def test_ssh_connect_timeout_uses_tunnel_timeout(connect_timeout, ssh_timeout):
+    tunnel = PlatformTunnel("gateway.example.com", 8443, connect_timeout=connect_timeout)
+
+    with patch("ansible_collections.ansible.platform.plugins.plugin_utils.platform.tunnel.subprocess.Popen") as popen:
+        tunnel._spawn("gateway.example.com", 8443)
+
+    assert popen.call_args.args[0][1:3] == ["-o", f"ConnectTimeout={ssh_timeout}"]
+
+
+def test_client_disconnect_cancels_stalled_ssh_channel():
+    gateway = "gateway.invalid"
+    tunnel = PlatformTunnel(gateway, 443, channel_command=[sys.executable, "-c", "import time; time.sleep(30)"])
+    client, proxy = socket.socketpair()
+    worker = threading.Thread(target=tunnel._handle, args=(proxy,), daemon=True)
+    worker.start()
+    try:
+        with client, client.makefile("rb") as stream:
+            client.settimeout(2)
+            client.sendall(f"CONNECT {gateway}:443 HTTP/1.1\r\nHost: {gateway}:443\r\n\r\n".encode())
+            assert stream.readline() == b"HTTP/1.1 200 Connection established\r\n"
+            assert stream.readline() == b"\r\n"
+            with tunnel._lock:
+                (child,) = tunnel._children
+            client.sendall(b"request")
+            assert child.poll() is None
+
+        worker.join(timeout=4)
+        assert not worker.is_alive()
+        assert child.poll() is not None
+        assert not tunnel._children
+    finally:
+        tunnel.stop()
+        worker.join(timeout=2)
+
+
+def test_established_channel_stays_open_between_requests():
+    gateway = "gateway.invalid"
+    command = """\
+import sys
+while data := sys.stdin.buffer.read(1):
+    sys.stdout.buffer.write(data)
+    sys.stdout.buffer.flush()
+"""
+    tunnel = PlatformTunnel(gateway, 443, channel_command=[sys.executable, "-c", command])
+    client, proxy = socket.socketpair()
+    worker = threading.Thread(target=tunnel._handle, args=(proxy,), daemon=True)
+    worker.start()
+    try:
+        with client, client.makefile("rb") as stream:
+            client.settimeout(2)
+            client.sendall(f"CONNECT {gateway}:443 HTTP/1.1\r\n\r\n".encode())
+            assert stream.readline() == b"HTTP/1.1 200 Connection established\r\n"
+            assert stream.readline() == b"\r\n"
+            for request in (b"a", b"b"):
+                client.sendall(request)
+                assert stream.read(1) == request
+                assert worker.is_alive()
+        worker.join(timeout=4)
+        assert not worker.is_alive()
+    finally:
+        tunnel.stop()
+        worker.join(timeout=2)
+
+
 @pytest.mark.parametrize("child_response", [b"", b"abc"])
 def test_connect_closes_when_channel_exits(child_response):
     gateway = "gateway.invalid"

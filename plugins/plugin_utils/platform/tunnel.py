@@ -28,6 +28,7 @@ from __future__ import absolute_import, division, print_function
 
 __metaclass__ = type
 
+import math
 import os
 import socket
 import subprocess
@@ -41,6 +42,7 @@ except ImportError:  # pragma: no cover - py2 guard
     from urlparse import urlsplit  # type: ignore[no-redef]
 
 _HEAD_LIMIT = 65536
+_DEFAULT_CONNECT_TIMEOUT = 15
 
 
 class PlatformTunnel(object):
@@ -53,7 +55,7 @@ class PlatformTunnel(object):
         ssh_host=None,
         ssh_bin="ssh",
         ssh_args=None,
-        connect_timeout=15,
+        connect_timeout=_DEFAULT_CONNECT_TIMEOUT,
         channel_command=None,
     ):
         """
@@ -62,6 +64,9 @@ class PlatformTunnel(object):
         :param ssh_host: ssh destination (alias from ~/.ssh/config is fine).
         :param ssh_args: extra args for ssh; ControlMaster matters, one channel
             child is spawned per HTTP connection because urllib does not reuse.
+        :param connect_timeout: proxy header read and SSH establishment timeout,
+            in seconds. OpenSSH takes whole seconds and uses the default when
+            the proxy header read has no timeout.
         :param channel_command: test hook - a command list with {host} and
             {port} placeholders, used instead of ssh to emulate `ssh -W`.
         """
@@ -247,7 +252,11 @@ class PlatformTunnel(object):
         if self._channel_command is not None:
             cmd = [str(part).format(host=host, port=port) for part in self._channel_command]
         else:
-            cmd = [self.ssh_bin] + self.ssh_args + ["-W", "%s:%d" % (host, port), self.ssh_host]
+            # CONNECT and URL parsing supply IPv6 literals without brackets.
+            target_host = "[%s]" % host if ":" in host else host
+            # OpenSSH uses the first value, so explicit arguments take precedence.
+            timeout = _DEFAULT_CONNECT_TIMEOUT if self.connect_timeout is None else max(1, math.ceil(self.connect_timeout))
+            cmd = [self.ssh_bin] + self.ssh_args + ["-o", "ConnectTimeout=%d" % timeout, "-W", "%s:%d" % (target_host, port), self.ssh_host]
         child = subprocess.Popen(
             cmd,
             stdin=subprocess.PIPE,
@@ -266,6 +275,8 @@ class PlatformTunnel(object):
             child.stdin.write(initial)
             child.stdin.flush()
 
+        downstream_done = threading.Event()
+
         def upstream():
             try:
                 while True:
@@ -277,6 +288,10 @@ class PlatformTunnel(object):
             except OSError:
                 pass
             finally:
+                # During SSH establishment, closing stdin alone may leave the
+                # child running and the downstream read blocked indefinitely.
+                if not downstream_done.is_set():
+                    _terminate(child)
                 try:
                     child.stdin.close()
                 except OSError:
@@ -299,6 +314,7 @@ class PlatformTunnel(object):
         writer.daemon = True
         writer.start()
         downstream()
+        downstream_done.set()
         # Wake the upstream worker if the SSH channel closes while the client
         # is still waiting for a response.
         try:
@@ -333,5 +349,6 @@ def _terminate(child):
                 child.wait(timeout=3)
             except subprocess.TimeoutExpired:
                 child.kill()
+                child.wait()
     except OSError:
         pass
