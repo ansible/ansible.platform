@@ -39,10 +39,7 @@ class ActionModule(BaseResourceActionPlugin):
             params = asdict(AnsibleSettings(settings=validated_params.get("settings") or {}))
             params["_platform_check_mode"] = self._task.check_mode
             sdk_result = manager.execute(operation="update", module_name=self.MODULE_NAME, ansible_data=params)
-            settings_result = {
-                key: redact_gateway_settings(sdk_result[key])
-                for key in ("settings", "old_values", "new_values")
-            }
+            settings_result = {key: redact_gateway_settings(sdk_result[key]) for key in ("settings", "old_values", "new_values")}
             result.update(
                 {
                     "changed": sdk_result["changed"],
