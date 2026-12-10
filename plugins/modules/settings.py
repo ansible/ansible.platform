@@ -16,13 +16,42 @@ author: Sean Sullivan (@sean-m-sullivan)
 short_description: Modify automation platform gateway settings.
 description:
     - Modify automation platform gateway settings.
+    - The C(settings) input is not displayed in task logs.
+    - Sensitive values in returned settings data are replaced with C($redacted$).
+      The C($encrypted$) placeholder and non-sensitive setting values are preserved.
 options:
     settings:
       description:
-        - A data structure to be sent into the settings endpoint
+        - A data structure to be sent into the settings endpoint.
+        - The input is not displayed in task logs.
       type: dict
       required: True
 extends_documentation_fragment: ansible.platform.auth
+"""
+
+RETURN = """
+changed:
+  description: Whether any requested setting differed and was updated.
+  returned: success
+  type: bool
+settings:
+  description: Gateway settings operation results.
+  returned: success
+  type: dict
+  contains:
+    settings:
+      description: Settings returned by Gateway, with sensitive values redacted.
+      returned: always
+      type: dict
+    old_values:
+      description: Previous values for settings that changed, with secrets redacted.
+      returned: always
+      type: dict
+    new_values:
+      description: Requested values, with secrets redacted.
+      returned: always
+      type: dict
+...
 """
 
 EXAMPLES = """

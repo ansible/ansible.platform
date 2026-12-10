@@ -14,6 +14,10 @@ from dataclasses import asdict
 
 from ansible_collections.ansible.platform.plugins.action.base_action import BaseResourceActionPlugin
 from ansible_collections.ansible.platform.plugins.plugin_utils.ansible_models.controller_settings import AnsibleControllerSettings
+from ansible_collections.ansible.platform.plugins.plugin_utils.platform.settings_redaction import (
+    redact_setting_value,
+    redact_settings,
+)
 
 
 class ActionModule(BaseResourceActionPlugin):
@@ -24,63 +28,18 @@ class ActionModule(BaseResourceActionPlugin):
     _REQUIRED_ONE_OF = [["name", "settings"]]
     _NO_LOG_FIELDS = frozenset({"value", "settings"})
 
-    _ENCRYPTED_VALUE = "$encrypted$"
-    _REDACTED_VALUE = "$redacted$"
-    _SENSITIVE_SETTING_MARKERS = (
-        "PASSWORD",
-        "SECRET",
-        "TOKEN",
-        "PRIVATE_KEY",
-        "CLIENT_KEY",
-        "CLIENT_CERT",
-        "CA_CERT",
-        "KEY_PEM",
-        "CERT_PEM",
-    )
-
-    @classmethod
-    def _is_sensitive_setting(cls, name):
-        """Return whether a dynamic Controller setting may contain a secret."""
-        upper_name = str(name).upper()
-        return any(marker in upper_name for marker in cls._SENSITIVE_SETTING_MARKERS)
-
-    @classmethod
-    def _redact_setting_value(cls, name, value):
-        """Redact secret setting values while preserving API placeholders."""
-        if cls._is_sensitive_setting(name):
-            if value is None or value == cls._ENCRYPTED_VALUE:
-                return value
-            return cls._REDACTED_VALUE
-        if isinstance(value, dict):
-            return cls._redact_settings(value)
-        if isinstance(value, list):
-            return [cls._redact_setting_value(name, item) for item in value]
-        return value
-
-    @classmethod
-    def _redact_settings(cls, settings):
-        """Redact sensitive values in a settings mapping, including nested maps."""
-        if not isinstance(settings, dict):
-            return settings
-        return {key: cls._redact_setting_value(key, value) for key, value in settings.items()}
-
-    @classmethod
-    def _redact_requested_settings(cls, settings):
-        """Redact user-supplied settings before returning them in results."""
-        return cls._redact_settings(settings)
-
     @staticmethod
     def _result_payload(current_settings, requested_settings, updated_settings, changed):
         """Build stable legacy-compatible output fields."""
         old_values = {key: current_settings.get(key) for key in requested_settings}
         return {
             "changed": changed,
-            "old_values": ActionModule._redact_settings(old_values),
-            "new_values": ActionModule._redact_requested_settings(requested_settings),
+            "old_values": redact_settings(old_values),
+            "new_values": redact_settings(requested_settings),
             "controller_settings": {
-                "settings": ActionModule._redact_settings(updated_settings),
-                "old_values": ActionModule._redact_settings(old_values),
-                "new_values": ActionModule._redact_requested_settings(requested_settings),
+                "settings": redact_settings(updated_settings),
+                "old_values": redact_settings(old_values),
+                "new_values": redact_settings(requested_settings),
                 "changed": changed,
             },
         }
@@ -114,17 +73,17 @@ class ActionModule(BaseResourceActionPlugin):
 
             if self._task.diff:
                 result["diff"] = {
-                    "before": self._redact_settings(sdk_result["diff"]["before"]),
-                    "after": self._redact_requested_settings(sdk_result["diff"]["after"]),
+                    "before": redact_settings(sdk_result["diff"]["before"]),
+                    "after": redact_settings(sdk_result["diff"]["after"]),
                 }
 
             # Check mode displays the proposed values while settings still
             # contains the current server state. The SDK supplies both views.
             values = sdk_result["diff"]["after"] if self._task.check_mode and changed else {key: updated.get(key) for key in requested}
             if name is not None:
-                result["value"] = self._redact_setting_value(name, values.get(name))
+                result["value"] = redact_setting_value(name, values.get(name))
             else:
-                result["values"] = self._redact_settings(values)
+                result["values"] = redact_settings(values)
 
         except Exception as exc:
             self._display.vvv(f"Error in controller_settings action plugin: {exc}")

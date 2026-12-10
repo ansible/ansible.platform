@@ -97,6 +97,11 @@ class BaseAPIClient(ABC):
                 return fallback
         return self.api_versions[service]
 
+    @staticmethod
+    def _is_gateway_settings_endpoint(context: TransformContext, endpoint_path: str) -> bool:
+        """Identify the Gateway settings endpoint for safe error logging."""
+        return context.service == "gateway" and endpoint_path.rstrip("/").endswith("/settings/all")
+
     @property
     def requests_verify(self):
         """TLS verify parameter for HTTP clients (bool or CA bundle path)."""
