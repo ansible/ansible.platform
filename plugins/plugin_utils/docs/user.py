@@ -60,6 +60,19 @@ options:
     type: bool
     default: true
 
+  authenticators:
+    description:
+      - List of authenticator IDs to associate with the user
+      - Deprecated - use I(associated_authenticators) instead
+    type: list
+    elements: int
+
+  authenticator_uid:
+    description:
+      - UID for authenticator association
+      - Deprecated - use I(associated_authenticators) instead
+    type: str
+
   state:
     description:
       - Desired state of the user (CRUD-aligned).

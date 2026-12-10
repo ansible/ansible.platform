@@ -1,4 +1,0 @@
----
-removed_features:
-  - user - remove the deprecated ``authenticators`` and ``authenticator_uid`` options; use ``associated_authenticators`` instead.
-...

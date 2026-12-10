@@ -32,6 +32,18 @@ class ActionModule(BaseResourceActionPlugin):
     _WRITE_ONLY_FIELDS = frozenset({"update_secrets", "password", "is_platform_auditor"})
     _NO_LOG_FIELDS = frozenset({"password"})
 
+    # Deprecated argspec fields: emit a warning and strip before processing.
+    _DEPRECATED_FIELDS = {
+        "authenticators": (
+            "The 'authenticators' parameter is deprecated. Use 'associated_authenticators' instead.",
+            "4.0.0",
+        ),
+        "authenticator_uid": (
+            "The 'authenticator_uid' parameter is deprecated. Use 'associated_authenticators' instead.",
+            "4.0.0",
+        ),
+    }
+
     def _resolve_lookup(self, resource: Any, resource_data: dict, validated_params: dict) -> None:
         """Treat a numeric username string as an ID-based lookup.
 
