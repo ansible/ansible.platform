@@ -1,0 +1,4 @@
+---
+removed_features:
+  - event_stream - remove the deprecated ``event_stream_type`` option (alias ``type``; already deprecated upstream in ``ansible.eda``, removal target was ansible.platform 3.0.0); this field was never required and was already ignored.
+...
