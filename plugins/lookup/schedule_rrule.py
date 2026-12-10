@@ -77,12 +77,14 @@ DOCUMENTATION = """
           - Second string is one of sunday, monday, tuesday, wednesday, thursday, friday
           - Used for month type schedules
           - Cannot be used with month_day_number parameters
+...
 """
 
 EXAMPLES = """
 - name: Create a string for a schedule
   debug:
     msg: "{{ lookup('ansible.platform.schedule_rrule', 'none', start_date='1979-09-13 03:45:07') }}"
+...
 """
 
 RETURN = """
@@ -90,6 +92,7 @@ _raw:
   description:
     - String in the rrule format
   type: string
+...
 """
 try:
     import pytz
