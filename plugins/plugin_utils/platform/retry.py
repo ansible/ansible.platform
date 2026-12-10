@@ -138,10 +138,9 @@ def retry_on_failure(config: Optional[RetryConfig] = None, retryable_exceptions:
 
                     # Calculate delay for next retry
                     delay = config.calculate_delay(attempt)
+                    error_detail = type(e).__name__ if _resource == "settings" else f"{type(e).__name__}: {e}"
 
-                    logger.warning(
-                        "Retrying %s (attempt %s/%s) after %.2fs: %s: %s", func.__name__, attempt + 1, config.max_attempts, delay, type(e).__name__, str(e)
-                    )
+                    logger.warning("Retrying %s (attempt %s/%s) after %.2fs: %s", func.__name__, attempt + 1, config.max_attempts, delay, error_detail)
 
                     # Wait before retry
                     time.sleep(delay)

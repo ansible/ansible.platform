@@ -8,6 +8,7 @@ from ansible_collections.ansible.platform.plugins.plugin_utils.api.controller.v2
 from ansible_collections.ansible.platform.plugins.plugin_utils.api.gateway.v1.settings import APISettings_v1
 from ansible_collections.ansible.platform.plugins.plugin_utils.platform.direct_client import DirectHTTPClient
 from ansible_collections.ansible.platform.plugins.plugin_utils.platform.exceptions import APIError
+from ansible_collections.ansible.platform.plugins.plugin_utils.platform.retry import RetryConfig
 from ansible_collections.ansible.platform.plugins.plugin_utils.platform.types import EndpointOperation, TransformContext
 
 
@@ -95,6 +96,33 @@ def test_gateway_settings_transport_log_omits_exception_text(caplog):
 
     assert "private-setting-value" not in caplog.text
     assert "RuntimeError" in caplog.text
+
+
+def test_gateway_settings_retry_warning_omits_exception_text(caplog):
+    """Retrying a settings request keeps the exception type but hides its text."""
+    private_value = "private-setting-value"
+    client = DirectHTTPClient.__new__(DirectHTTPClient)
+    client.request_timeout = 10
+    client.verify_ssl = True
+    client.retry_config = RetryConfig(max_attempts=2, initial_delay=0, jitter=False)
+    client._ansible_tls_kwargs = MagicMock(return_value={})
+    client.session = MagicMock()
+    response = MagicMock(status=200)
+    client.session.open.side_effect = [ConnectionError(f"transport failed: {private_value}"), response]
+
+    with caplog.at_level("WARNING"):
+        result = client._make_request(
+            "PUT",
+            "https://gateway.example/api/gateway/v1/settings/all/",
+            resource="settings",
+            json={"jwt_private_key": private_value},
+        )
+
+    assert result is response
+    assert client.session.open.call_count == 2
+    assert "Retrying _request_with_auth_recovery" in caplog.text
+    assert "ConnectionError" in caplog.text
+    assert private_value not in caplog.text
 
 
 def test_gateway_settings_execute_log_omits_exception_text(caplog):
