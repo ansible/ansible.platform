@@ -1,0 +1,8 @@
+---
+removed_features:
+  - service_key - remove the deprecated ``service_cluster`` option (deprecated since 2026-09-30, removal target was ansible.platform 4.0.0); Gateway no longer permits creating service keys through its API, so this option was already ignored.
+  - service_key - remove the deprecated ``algorithm`` option (deprecated since 2026-09-30, removal target was ansible.platform 4.0.0); Gateway no longer permits creating service keys through its API, so this option was already ignored.
+  - service_key - remove the deprecated ``secret`` option (deprecated since 2026-09-30, removal target was ansible.platform 4.0.0); Gateway no longer permits creating service keys through its API, so this option was already ignored.
+  - service_key - remove the deprecated ``secret_length`` option (deprecated since 2026-09-30, removal target was ansible.platform 4.0.0); Gateway no longer permits creating service keys through its API, so this option was already ignored.
+  - service_key - remove the deprecated ``mark_previous_inactive`` option (deprecated since 2026-09-30, removal target was ansible.platform 4.0.0); Gateway no longer permits creating service keys through its API, so this option was already ignored.
+...
