@@ -1,0 +1,61 @@
+import pytest
+from ansible.errors import AnsibleError
+from ansible_collections.ansible.platform.plugins.lookup.schedule_rrule import LookupModule
+
+
+@pytest.mark.parametrize(
+    ("frequency", "kwargs", "expected"),
+    [
+        (
+            "none",
+            {"start_date": "2020-04-16"},
+            "DTSTART;TZID=America/New_York:20200416T000000 RRULE:FREQ=DAILY;COUNT=1;INTERVAL=1",
+        ),
+        (
+            "minute",
+            {"start_date": "2020-04-16 03:45:07", "end_on": "2"},
+            "DTSTART;TZID=America/New_York:20200416T034507 RRULE:FREQ=MINUTELY;COUNT=2;INTERVAL=1",
+        ),
+        (
+            "week",
+            {"start_date": "2020-04-16 03:45:07", "on_days": "saturday,monday , friday"},
+            "DTSTART;TZID=America/New_York:20200416T034507 RRULE:FREQ=WEEKLY;BYDAY=MO,FR,SA;INTERVAL=1",
+        ),
+        (
+            "month",
+            {"start_date": "2020-04-16 03:45:07", "on_the": "second sunday"},
+            "DTSTART;TZID=America/New_York:20200416T034507 RRULE:FREQ=MONTHLY;BYSETPOS=2;BYDAY=SU;INTERVAL=1",
+        ),
+    ],
+)
+def test_get_rrule(frequency, kwargs, expected):
+    assert LookupModule().get_rrule(frequency, kwargs) == [expected]
+
+
+@pytest.mark.parametrize(
+    ("frequency", "kwargs", "message"),
+    [
+        ("invalid", {}, "Frequency of invalid is invalid"),
+        ("minute", {"end_on": "junk"}, "Parameter end_on must either be an integer"),
+        ("week", {"on_days": "junk"}, "Parameter on_days must only contain values"),
+        (
+            "month",
+            {"month_day_number": "1", "on_the": "first monday"},
+            "Month based frequencies can have month_day_number or on_the but not both",
+        ),
+        ("month", {"month_day_number": "0"}, "month_day_number must be between 1 and 31"),
+        ("month", {"on_the": "second invalid"}, "Weekday portion of on_the parameter is not valid"),
+        ("month", {"timezone": "invalid"}, "Timezone parameter is not valid"),
+    ],
+)
+def test_get_rrule_errors(frequency, kwargs, message):
+    with pytest.raises(AnsibleError, match=message):
+        LookupModule().get_rrule(frequency, kwargs)
+
+
+def test_lookup_run_requires_one_term():
+    with pytest.raises(AnsibleError, match="You may only pass one schedule type in at a time"):
+        LookupModule().run([], {})
+
+    with pytest.raises(AnsibleError, match="You may only pass one schedule type in at a time"):
+        LookupModule().run(["day", "week"], {})
