@@ -62,6 +62,7 @@ class EndpointOperation:
     order: int = 0
     flatten_body: bool = False  # If True, send dict field value as the body directly (for singletons)
     required_fields: Set[str] = dataclass_field(default_factory=set)
+    clearable_string_fields: Optional[Set[str]] = None
 
 
 @dataclass
@@ -169,8 +170,12 @@ def build_endpoint_request(
             if field in null_fields or (operation_name == "update" and include_nulls_for_update and field in {"organization", "credential"}):
                 request_data[field] = None
             continue
-        if omit_empty_strings and value == "" and operation_name != "update":
-            continue
+        if omit_empty_strings and value == "":
+            if operation_name != "update":
+                continue
+            clearable = operation.clearable_string_fields
+            if clearable is not None and field not in clearable:
+                continue
         request_data[field] = value
 
     if operation.flatten_body and len(request_data) == 1:
