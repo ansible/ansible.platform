@@ -480,10 +480,10 @@ class TestSearchApi(unittest.TestCase):
             with self.assertRaises(json.JSONDecodeError):
                 self.client.search_api("/api/controller/v2/job_templates/42/credentials/", return_all=True)
 
-    def test_non_return_all_still_swallows_json_parse_failure(self):
+    def test_non_return_all_raises_on_json_parse_failure(self):
         with unittest.mock.patch.object(self.client, "_make_request", return_value=self._bad_json_response()):
-            result = self.client.search_api("/api/controller/v2/job_templates/42/credentials/")
-        self.assertEqual(result, {})
+            with self.assertRaises(Exception):
+                self.client.search_api("/api/controller/v2/job_templates/42/credentials/")
 
     def test_relative_endpoint_uses_requested_service(self):
         response = _http_resp(body={"count": 1, "results": [{"id": 42}]})
