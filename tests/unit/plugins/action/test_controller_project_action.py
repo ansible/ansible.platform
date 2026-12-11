@@ -94,6 +94,38 @@ def test_run_refetches_sync_metadata_before_waiting():
     manager.wait_for_completion.assert_called_once_with("project_updates/86", timeout=None, interval=2.0, service="controller")
 
 
+@pytest.mark.parametrize("check_mode", [True, False])
+def test_check_mode_reports_no_change_for_existing_associations(check_mode):
+    from unittest.mock import patch
+
+    from ansible_collections.ansible.platform.plugins.action.base_action import BaseResourceActionPlugin
+
+    action = _make_module()
+    action._task.args = {
+        "name": "project",
+        "state": "present",
+        "wait": False,
+        "notification_templates_started": ["my-notif"],
+    }
+    action._task.check_mode = check_mode
+    manager = MagicMock()
+    manager.manage_associations.return_value = False
+    action._client = manager
+
+    with patch.object(
+        BaseResourceActionPlugin,
+        "run",
+        return_value={"changed": False, "failed": False, "id": 42, "controller_project": {"id": 42}},
+    ):
+        result = action.run(task_vars={})
+
+    assert not result.get("failed")
+    assert result["changed"] is False
+    manager.manage_associations.assert_called_once()
+    call_kwargs = manager.manage_associations.call_args
+    assert call_kwargs.kwargs.get("check_mode") == check_mode
+
+
 def test_handle_project_sync_rejects_failed_automatic_sync_after_refresh():
     module = _make_module()
     manager = MagicMock()

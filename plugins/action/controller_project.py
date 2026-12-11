@@ -135,21 +135,22 @@ class ActionModule(BaseResourceActionPlugin):
                 result["msg"] = "Failed to refresh project sync metadata: %s" % exc
                 return result
 
-        reconcile_fields = {k: v for k, v in association_data.items() if v is not None}
-        if check_mode:
-            if reconcile_fields or update_project:
-                result["changed"] = True
-            return result
-
         try:
             changed = False
             for field, (lookup_endpoint, lookup_field) in _ASSOC_MAP.items():
                 desired = association_data.get(field)
-                if desired is not None and manager.manage_associations(BASE_PATH, project_id, field, desired, lookup_endpoint, lookup_field, service=_SERVICE):
+                if desired is not None and manager.manage_associations(
+                    BASE_PATH, project_id, field, desired, lookup_endpoint, lookup_field, service=_SERVICE, check_mode=check_mode
+                ):
                     changed = True
         except Exception as exc:
             result["failed"] = True
             result["msg"] = "Failed to reconcile associations: %s" % exc
+            return result
+
+        if check_mode:
+            if changed or update_project:
+                result["changed"] = True
             return result
 
         if changed:
