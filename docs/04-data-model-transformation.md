@@ -16,6 +16,7 @@
 12. [SECTION 12: Backward-Compatible Flat Keys](#section-12-backward-compatible-flat-keys)
 13. [SECTION 13: The TransformContext Object](#section-13-the-transformcontext-object)
 14. [SECTION 14: Agent Automation Boundary](#section-14-agent-automation-boundary)
+15. [SECTION 15: Gateway Compatibility Decisions](#section-15-gateway-compatibility-decisions)
 
 ---
 
@@ -1122,6 +1123,32 @@ Before merging a transform mixin:
 - [ ] Error messages are actionable (not generic "lookup failed").
 - [ ] Tests cover the common paths: create, update, delete, find.
 - [ ] Tests cover edge cases: missing references, name transitions, null-outs.
+
+---
+
+## SECTION 15: Gateway Compatibility Decisions
+
+The following design decisions are intentional and documented here to prevent
+re-investigation.
+
+### API Version Detection
+
+`DirectHTTPClient._detect_api_version()` pings `/api/gateway/v1/ping/` and reads the
+`X-API-Version` header. The fallback is `"1"` — the collection never assumes a newer
+version exists. When Gateway ships API v2, the detection logic must be updated to try
+v2 paths. This is a known future trigger, not a current bug.
+
+### Shared RPC Interfaces
+
+The `PlatformManager` RPC methods (`execute`, `lookup_resource_id`, `search_api`) are
+internal interfaces exposed via `multiprocessing.managers`. All callers use keyword
+arguments. These are not part of the collection's public API and may change between
+minor releases without deprecation.
+
+### Same-Name Rename
+
+When `new_name` equals the current resource name, `_should_update()` returns `False` and
+no PATCH is sent. This is intentional: renaming a resource to its own name is a no-op.
 
 ---
 
