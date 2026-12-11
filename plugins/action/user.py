@@ -304,7 +304,9 @@ class ActionModule(BaseResourceActionPlugin):
             dict: Result dict with ``changed``, ``failed``, and user resource fields.
         """
         # Capture custom association inputs before the base CRUD flow processes args.
-        is_platform_auditor_desired = self._task.args.get("is_platform_auditor")
+        # Check both canonical name and alias since self._task.args uses the key
+        # the user typed, not the resolved canonical name.
+        is_platform_auditor_desired = self._task.args.get("is_platform_auditor", self._task.args.get("auditor"))
         organizations = self._task.args.get("organizations")
 
         result = super().run(tmp, task_vars)
