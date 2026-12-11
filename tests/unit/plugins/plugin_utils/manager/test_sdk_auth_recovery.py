@@ -111,18 +111,17 @@ class TestSDKAuthRecovery(TestCase):
         self.assertEqual(result["license_info"], {"license_type": "enterprise"})
         self.assertEqual(self.service.session.get.call_count, 2)
 
-    def test_delete_retries_transient_server_error(self):
+    def test_delete_does_not_retry_transient_server_error(self):
         failure = _response(503)
         failure.raise_for_status.side_effect = requests.HTTPError("service unavailable", response=failure)
-        success = _response(204)
         self.service.retry_config = RetryConfig(max_attempts=2, initial_delay=0, jitter=False)
-        self.service.session.delete.side_effect = [failure, success]
+        self.service.session.delete.return_value = failure
         context = TransformContext(manager=self.service, session=self.service.session, cache={}, api_version="2", service="controller", operation="delete")
 
-        result = self.service._delete_resource(_FakeResource(), _FakeDeleteMixin, context)
+        with self.assertRaises(APIError):
+            self.service._delete_resource(_FakeResource(), _FakeDeleteMixin, context)
 
-        self.assertEqual(result, {"changed": True, "id": 42})
-        self.assertEqual(self.service.session.delete.call_count, 2)
+        self.service.session.delete.assert_called_once()
 
     def test_delete_404_remains_idempotent(self):
         not_found = _response(404)

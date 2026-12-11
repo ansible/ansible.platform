@@ -32,7 +32,7 @@ def client_and_transport(request, monkeypatch):
             response.status_code = status
             response._content = b"{}"
             transport = Mock(return_value=response)
-            for method in ("get", "post"):
+            for method in ("get", "post", "delete", "put", "patch"):
                 monkeypatch.setattr(client.session, method, transport)
         else:
             client = DirectHTTPClient(config)
@@ -45,7 +45,13 @@ def client_and_transport(request, monkeypatch):
 
 @pytest.mark.parametrize(
     ("retries", "status", "method", "attempts"),
-    [(0, 503, "GET", 1), (2, 503, "GET", 3), (2, 404, "GET", 1), (2, 503, "POST", 1)],
+    [
+        (0, 503, "GET", 1),
+        (2, 503, "GET", 3),
+        (2, 404, "GET", 1),
+        (2, 503, "POST", 1),
+        (2, 503, "DELETE", 1),
+    ],
 )
 def test_configured_request_attempts(client_and_transport, monkeypatch, retries, status, method, attempts):
     config = GatewayConfig(base_url=URL, max_retries=retries, retry_backoff_factor=3)
@@ -71,6 +77,18 @@ def test_unconfigured_attempts_keep_transport_defaults(client_and_transport, mon
     assert transport.call_count == {"manager": 3, "direct": 1}[mode]
 
 
+@pytest.mark.parametrize("method", ["POST", "DELETE"])
+def test_unconfigured_write_methods_single_attempt(client_and_transport, monkeypatch, method):
+    """POST and DELETE are always single-attempt regardless of retry configuration."""
+    client, transport, _mode = client_and_transport(GatewayConfig(base_url=URL), 503)
+    monkeypatch.setattr("time.sleep", lambda _: None)
+
+    with pytest.raises(APIError):
+        client._make_request(method, URL)
+
+    assert transport.call_count == 1
+
+
 def test_request_override_takes_precedence(client_and_transport):
     client, transport, _mode = client_and_transport(GatewayConfig(base_url=URL, max_retries=2), 503)
 
@@ -78,3 +96,11 @@ def test_request_override_takes_precedence(client_and_transport):
         client._make_request("GET", URL, retry_config=RetryConfig(max_attempts=1))
 
     assert transport.call_count == 1
+
+
+def test_delay_respects_max_after_jitter(monkeypatch):
+    """Jitter must not push delay beyond max_delay."""
+    monkeypatch.setattr("random.uniform", lambda a, b: b)
+    config = RetryConfig(max_attempts=3, initial_delay=50.0, max_delay=60.0, jitter=True)
+    for attempt in range(5):
+        assert config.calculate_delay(attempt) <= config.max_delay

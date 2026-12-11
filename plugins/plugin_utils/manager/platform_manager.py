@@ -23,7 +23,7 @@ from ..platform.config import GatewayConfig
 from ..platform.credential_manager import get_credential_manager
 from ..platform.exceptions import APIError, AuthenticationError, PlatformError, ResourceNotFoundError, format_error_response_body
 from ..platform.idempotency import canonical_json_object
-from ..platform.retry import RetryConfig, retry_http_request
+from ..platform.retry import SINGLE_ATTEMPT_METHODS, RetryConfig, retry_http_request
 from ..platform.types import TransformContext, build_endpoint_request
 
 logger = logging.getLogger(__name__)
@@ -191,9 +191,10 @@ class PlatformService(BaseAPIClient):
         """
 
         if retry_config is None:
-            # Never extend transient retries to POSTs via the connection settings.
-            config = getattr(self, "config", None)
-            retry_config = RetryConfig(max_attempts=1) if method.upper() == "POST" and config is not None and config.has_retry_settings else self.retry_config
+            if method.upper() in SINGLE_ATTEMPT_METHODS:
+                retry_config = RetryConfig(max_attempts=1)
+            else:
+                retry_config = self.retry_config
 
         @retry_http_request(config=retry_config)
         def _execute_with_retry():
@@ -1120,11 +1121,7 @@ class PlatformService(BaseAPIClient):
             logger.debug("Calling %s %s", endpoint_op.method, url)
 
             try:
-                # POST operations may create a second resource if a transient
-                # failure occurs after the server has accepted the first request.
-                # Keep them single-attempt; the default retry policy is safe for
-                # reads and idempotent updates/deletes.
-                retry_config = RetryConfig(max_attempts=1) if endpoint_op.method.upper() == "POST" else None
+                retry_config = RetryConfig(max_attempts=1) if endpoint_op.method.upper() in SINGLE_ATTEMPT_METHODS else None
                 response = self._make_request(
                     endpoint_op.method,
                     url,
