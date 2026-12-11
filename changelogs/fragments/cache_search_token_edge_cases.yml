@@ -1,0 +1,12 @@
+---
+bugfixes:
+  - >-
+    platform SDK - Controller organization mutations now correctly
+    invalidate the organization name cache, preventing stale data
+    from leaking across services
+    (https://issues.redhat.com/browse/AAP-105667).
+  - >-
+    token - Deleting a token with an empty or null identifier now
+    fails instead of silently reporting a successful no-op
+    (https://issues.redhat.com/browse/AAP-105667).
+...
