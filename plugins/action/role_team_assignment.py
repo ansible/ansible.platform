@@ -206,7 +206,15 @@ class ActionModule(BaseResourceActionPlugin):
                             raise
 
             if state == "exists" and not assignments:
-                raise ValueError("No %s found matching the given criteria" % self.MODULE_NAME)
+                result.update(
+                    {
+                        "changed": False,
+                        "failed": False,
+                        "exists": False,
+                        self.MODULE_NAME: {},
+                    }
+                )
+                return result
 
             _strip = self._ANSIBLE_DIRECTIVES | (self._READ_ONLY_FIELDS - {"id"}) | {"changed", "assignment_objects", "assignments"}
             primary = assignments[0] if assignments else {}
