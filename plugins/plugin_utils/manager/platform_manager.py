@@ -558,7 +558,8 @@ class PlatformService(BaseAPIClient):
         logger.info("Executing %s on %s", operation, module_name)
 
         ansible_data_dict = dict(ansible_data_dict)
-        # Pop action-only flags before building dataclass (action sets _platform_enforced for enforced state)
+        # Pop action-only flags before building the resource dataclass.
+        explicit_null_fields = frozenset(ansible_data_dict.pop("_platform_explicit_nulls", ()))
         include_nulls = ansible_data_dict.pop("_platform_enforced", False)
         force_update = ansible_data_dict.pop("_platform_force_update", False)
         check_mode = ansible_data_dict.pop("_platform_check_mode", False)
@@ -580,6 +581,7 @@ class PlatformService(BaseAPIClient):
             service=service,
             operation=operation,
             include_nulls_for_update=include_nulls,
+            explicit_null_fields=explicit_null_fields,
             force_update=force_update,
             check_mode=check_mode,
         )
@@ -705,8 +707,12 @@ class PlatformService(BaseAPIClient):
 
         # Enforced updates must clear omitted organization and credential
         # associations after the merge restores values from the current resource.
-        fields_to_null: set = set()
-        if context.include_nulls_for_update:
+        fields_to_null: set = {field for field in context.explicit_null_fields if field in user_unset_fields}
+        for field in fields_to_null:
+            if hasattr(api_data, field):
+                setattr(api_data, field, None)
+
+        if context.service == "gateway" and context.include_nulls_for_update:
             for field in ("organization", "credential"):
                 if field in user_unset_fields and hasattr(api_data, field):
                     setattr(api_data, field, None)

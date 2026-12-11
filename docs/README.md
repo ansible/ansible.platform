@@ -66,7 +66,7 @@ Compatibility audits: [Batch 2 — AAP-101589](compatibility/batch2/compat-statu
 | # | File | Audience | Description |
 |---|------|----------|-------------|
 | 01 | [01-overview.md](01-overview.md) | All | Problem, vision, personas, user stories, module coverage, doc map |
-| 02 | [02-action-plugin-pattern.md](02-action-plugin-pattern.md) | All | States (present/absent/exists/enforced), entities vs endpoints, convergence contract |
+| 02 | [02-action-plugin-pattern.md](02-action-plugin-pattern.md) | All | Gateway states (present/absent/exists/enforced); Controller/EDA states (present/absent/exists), entities vs endpoints, convergence contract |
 | 03 | [03-sdk-architecture.md](03-sdk-architecture.md) | Architects / Senior devs | Persistent connection manager, two connection modes, RPC interface, directory structure |
 | 04 | [04-data-model-transformation.md](04-data-model-transformation.md) | Framework devs | Three-tier data flow, Ansible model, API model, transform mixin, ref fields, case studies |
 | 05 | [05-design-principles.md](05-design-principles.md) | All devs | Design rules, SDK consumer parity, quality checklist, human-in-the-loop triggers |

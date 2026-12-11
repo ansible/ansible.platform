@@ -30,9 +30,6 @@ class NotificationTemplateTransformMixin_v2(BaseTransformMixin):
         name = getattr(ansible_instance, "name", None)
         new_name = getattr(ansible_instance, "new_name", None)
         op = getattr(context, "operation", None) if isinstance(context, TransformContext) else context.get("operation")
-        include_nulls = (
-            getattr(context, "include_nulls_for_update", False) if isinstance(context, TransformContext) else context.get("include_nulls_for_update", False)
-        )
         if op == "create":
             api_data["name"] = name or new_name
         elif op == "update":
@@ -51,8 +48,6 @@ class NotificationTemplateTransformMixin_v2(BaseTransformMixin):
             val = getattr(ansible_instance, field, None)
             if val is not None:
                 api_data[field] = val
-            elif op == "update" and include_nulls and field == "description":
-                api_data[field] = ""
         for field in ("id",):
             val = getattr(ansible_instance, field, None)
             if val is not None:

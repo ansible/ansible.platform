@@ -95,7 +95,7 @@ seealso:
   - module: awx.awx.credential
 
 extends_documentation_fragment:
-  - ansible.platform.state
+  - ansible.platform.state_crud
   - ansible.platform.auth
 ...
 """
@@ -144,7 +144,7 @@ changed:
 
 controller_credential:
   description: The credential resource as it exists after the operation.
-  returned: when state is present, exists, or enforced
+  returned: when state is present or exists
   type: dict
   contains:
     id:

@@ -840,7 +840,7 @@ fields_to_null = mixin_class.get_fields_to_null_for_update(ansible_instance, exi
 api_data.update(fields_to_null)
 ```
 
-### Pattern 8: `state: enforced` vs `state: present` — Defaults reset behavior
+### Pattern 8: Gateway `state: enforced` vs `state: present` — Defaults reset behavior
 
 **`state: present`** (default): Only specified fields are updated. Unspecified optional fields are left as-is.
 
@@ -853,7 +853,7 @@ api_data.update(fields_to_null)
   # If `saml_auto_create_users` already exists with value true, it stays true.
 ```
 
-**`state: enforced`**: Unspecified optional fields are reset to API defaults. Use this when you want a clean, predictable state.
+**Gateway `state: enforced`**: Unspecified optional fields are reset to supported API defaults. Use this when you want a clean, predictable state.
 
 ```yaml
 - ansible.platform.authenticator_map:
@@ -868,13 +868,16 @@ api_data.update(fields_to_null)
 **Implementation in action plugin**:
 
 ```python
-if state == "enforced":
+if state == "enforced":  # Gateway modules only
     # Fill in defaults for fields not specified by user
     api_data = manager.apply_defaults(self.MODULE_NAME, api_data)
 else:  # present
     # Only send what the user specified; let existing values persist
     api_data = {k: v for k, v in api_data.items() if v is not None}
 ```
+
+Controller and EDA modules do not accept `state: enforced`; use explicit reset
+values with `state: present` for those services.
 
 ---
 

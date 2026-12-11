@@ -173,7 +173,7 @@ def test_job_template_import_preserves_explicit_nulls_without_clearing_omitted_f
 
     assert result["changed"] is True
     update_call = next(call.kwargs for call in manager.execute.call_args_list if call.kwargs.get("operation") == "update")
-    assert update_call["ansible_data"] == {"name": "Ping", "description": None, "id": 42, "_platform_enforced": True}
+    assert update_call["ansible_data"] == {"name": "Ping", "description": None, "id": 42, "_platform_explicit_nulls": ["description"]}
 
 
 @pytest.mark.parametrize(

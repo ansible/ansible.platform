@@ -203,7 +203,7 @@ The transform mixin is where all the resource-specific business logic lives. It 
 1. **Field mapping:** Name and type conversion (Ansible ↔ API).
 2. **ID resolution:** Name-to-ID lookups for reference fields.
 3. **Conditional logic:** Don't send password on update unless explicitly changed.
-4. **Null handling:** For state `enforced`, send `""` or explicit null to clear fields.
+4. **Null handling:** For Gateway state `enforced`, send `""` or explicit null to clear supported fields.
 5. **Multi-endpoint orchestration:** Declare secondary endpoints and their ordering.
 
 ### Protocol
@@ -241,7 +241,7 @@ Maps the Ansible model to the API model. This is where:
 - Name-to-ID resolution happens (`organization name → organization ID`)
 - Field renaming happens when the API's name differs from the Ansible model's
 - Conditional field logic applies (don't send `password` on update unless changed)
-- Null sentinel values are applied for `enforced` state (send `""` to clear a field)
+- Null sentinel values are applied for Gateway `enforced` state (send `""` to clear a field)
 
 ```python
 def from_ansible_data(self, ansible_instance: AnsibleUser, context: TransformContext) -> APIUser_v1:
@@ -1044,7 +1044,7 @@ Tells the mixin what operation is being performed:
 | `'update'` | Updating existing resource | May need to compare old vs. new; conditional logic applies |
 | `'delete'` | Deleting resource | Only used in reverse (`from_api`); metadata only |
 | `'find'` | Searching for resource | Reverse transform only; used to match against user query |
-| `'enforced'` | Replacing entire resource | May need to null out fields |
+| `'enforced'` | Replacing an existing Gateway resource | May need to null out fields |
 
 ### Check Mode
 

@@ -136,7 +136,7 @@ class TransformContext:
     operation: str  # 'create', 'update', 'delete', 'find'
     api_version: str  # e.g. '1'
     check_mode: bool = False
-    include_nulls_for_update: bool = False  # Include null fields in PATCH (for enforced state)
+    include_nulls_for_update: bool = False  # Gateway enforced updates may include null fields
 ```
 
 ---

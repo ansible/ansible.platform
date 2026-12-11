@@ -1,0 +1,8 @@
+---
+breaking_changes:
+  - >-
+    Remove ``state: enforced`` from Controller- and EDA-backed modules.
+    Gateway-backed modules retain their existing enforced-state behavior;
+    Controller and EDA playbooks must use ``present``, ``absent``, or
+    ``exists`` and provide reset values explicitly.
+...

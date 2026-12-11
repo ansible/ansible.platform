@@ -154,10 +154,10 @@ id: <integer ID if exists>
 The authenticator user and role assignment modules can report a missing
 selection as a failure. These checks are read-only.
 
-### `state: enforced`
+### `state: enforced` (Gateway modules only)
 
-Ensure the resource exists and apply its supported reset rules to omitted
-options on update. The reset values come from the module defaults and the
+For Gateway resource modules, ensure the resource exists and apply its supported
+reset rules to omitted options on update. The reset values come from the module defaults and the
 resource-specific API transform. For example, omitting the description of an
 existing team clears that field.
 
@@ -561,7 +561,7 @@ and mixin selection are transparent to the action plugin.
 
 ## SECTION 7: Compliance Enforcement
 
-Use `state: enforced` to apply a baseline to a resource that supports
+Use `state: enforced` to apply a baseline to a Gateway resource module that supports
 the state. Each task affects the resource selected by its lookup fields.
 
 ```yaml
@@ -610,8 +610,8 @@ of security configuration drift.
 |--------|-----------------|----------------------------------|
 | **Module count** | ~200 (1 per endpoint) | 22 (1 per entity) |
 | **Tasks to configure user with orgs** | 2–3 | 1 |
-| **Compliance enforcement** | Not possible | Built-in (`state: enforced`) |
-| **Compliance audits** | Manual scripting | Native (check_mode + enforced) |
+| **Gateway compliance enforcement** | Not possible | Built-in (`state: enforced`) |
+| **Gateway compliance audits** | Manual scripting | Native (check_mode + enforced) |
 | **API rate limit risk** | High | Low (only calls API when diff detected) |
 | **User must know API structure** | Yes | No |
 | **Playbook readability** | Low | High |
