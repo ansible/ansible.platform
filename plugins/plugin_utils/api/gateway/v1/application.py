@@ -176,6 +176,7 @@ class ApplicationTransformMixin_v1(BaseTransformMixin):
                 path_params=["id"],
                 required_for="update",
                 order=1,
+                clearable_string_fields={"description", "redirect_uris", "post_logout_redirect_uris"},
             ),
             "delete": EndpointOperation(
                 path="/api/gateway/v1/applications/{id}/",

@@ -33,6 +33,7 @@ class EndpointOperation:
         order: Execution order (lower runs first)
         required_fields: Update fields that must be included even when not explicitly set
         sensitive_payload: Suppress raw request or response details in error diagnostics.
+        clearable_string_fields: Update fields where an explicit empty string clears the value.
 
     Examples:
         >>> # Main create operation
@@ -64,6 +65,7 @@ class EndpointOperation:
     flatten_body: bool = False  # If True, send dict field value as the body directly (for singletons)
     required_fields: Set[str] = dataclass_field(default_factory=set)
     sensitive_payload: bool = False
+    clearable_string_fields: Optional[Set[str]] = None
 
 
 @dataclass
@@ -180,8 +182,12 @@ def build_endpoint_request(
             ):
                 request_data[field] = None
             continue
-        if omit_empty_strings and value == "" and operation_name != "update":
-            continue
+        if omit_empty_strings and value == "":
+            if operation_name != "update":
+                continue
+            clearable = operation.clearable_string_fields
+            if clearable is not None and field not in clearable:
+                continue
         request_data[field] = value
 
     if operation.flatten_body and len(request_data) == 1:
