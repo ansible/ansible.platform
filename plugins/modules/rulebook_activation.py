@@ -273,6 +273,10 @@ changed:
 
 rulebook_activation:
   description: The rulebook activation resource after the operation.
+
+    Flat top-level aliases for this resource are deprecated in collection
+    version 2026.12. Use the nested resource fields instead. Flat aliases
+    will be removed in the next major collection series.
   returned: when state is present, enabled, or disabled and successful
   type: dict
   contains:

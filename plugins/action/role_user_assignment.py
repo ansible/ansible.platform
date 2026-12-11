@@ -78,6 +78,7 @@ class ActionModule(BaseResourceActionPlugin):
 
             all_changed = False
             assignments = []
+            compat_flat = {}
 
             for raw_oid in object_ids_raw:
                 # Build per-object data: set object_id to each list entry.
@@ -117,6 +118,7 @@ class ActionModule(BaseResourceActionPlugin):
                     )
                     all_changed = True
                     assignments.append(mgr_result)
+                    compat_flat.update(self._flat_result_compat_fields(mgr_result, "create"))
 
                 elif state == "absent":
                     try:
@@ -135,6 +137,9 @@ class ActionModule(BaseResourceActionPlugin):
                                 ansible_data={"id": find_result["id"]},
                             )
                             all_changed = True
+                            # The earlier helper exited on the first successful
+                            # delete, so preserve that operation's flat ID.
+                            compat_flat.setdefault("id", find_result["id"])
                     except Exception as exc:
                         if not (self._is_resource_not_found(exc) or self._is_resource_scope_mismatch(exc)):
                             raise
@@ -178,9 +183,7 @@ class ActionModule(BaseResourceActionPlugin):
                     "changed": all_changed,
                     "failed": False,
                     self.MODULE_NAME: clean,
-                    # Flat top-level keys kept for backward compatibility with
-                    # playbooks written against <=2.6.
-                    **clean,
+                    **compat_flat,
                 }
             )
             if state == "exists":

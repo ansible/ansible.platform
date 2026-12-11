@@ -1,0 +1,9 @@
+---
+deprecated_features:
+  - >-
+    Flat top-level resource fields retained from earlier module behavior
+    are deprecated in 2026.12. Use the corresponding nested resource field,
+    such as ``result.user.username``. These compatibility aliases will be
+    removed in the next major collection series. This applies to duplicated
+    resource fields; flat-only outputs and operation metadata remain separate.
+...

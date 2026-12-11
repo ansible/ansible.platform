@@ -12,3 +12,6 @@ from ansible_collections.ansible.platform.plugins.plugin_utils.ansible_models.se
 class ActionModule(BaseResourceActionPlugin):
     MODULE_NAME = "service_key"
     MODEL_CLASS = AnsibleServiceKey
+    # The earlier module implementation copied this response field to its flat result when the
+    # Gateway API returned it; it is not a round-trip-safe resource input.
+    _EXTRA_RETURN_FIELDS = frozenset({"secret"})

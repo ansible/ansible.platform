@@ -1,0 +1,123 @@
+# Flat Result Contract Audit
+
+This inventory records which resource fields remain at the result's top level
+during the 2026.12 deprecation period, based on behavior in the source module
+implementations before they were rewritten as action plugins. The nested
+resource key remains the preferred interface.
+
+The source snapshots reviewed were:
+
+- Gateway: `ansible.platform` `stable-2.6`, commit
+  `532cd8d6d4298ccdb0632e2bb7dfc508bcd24cb0`.
+- Controller: AWX collection commit
+  `72a1922a9cdc7c877c91d2e97d0c53ed34b437f4`.
+- EDA: `ansible.eda` snapshot
+  `7512a84083337d22e713f1c94492fa10a17cf729`.
+
+## Gateway resources
+
+For the standard Gateway `AAPObject` modules, the earlier module helper emitted:
+
+- `state: exists`: top-level `id` only.
+- Successful create: top-level `id` and `name`; it also copied the matching
+  identity field (`username`, `identifier`, or `hostname`) when present.
+- Present update or no-op: top-level `id` only.
+- Successful real delete: top-level `id`.
+- Check-mode update: top-level `id`; check-mode create and delete did not add
+  one.
+
+This applies to `application`, `authenticator`, `authenticator_map`,
+`ca_certificate`, `http_port`, `organization`, `role_definition`, `route`,
+`service`, `service_cluster`, `service_key`, `service_node`, `service_type`,
+`team`, `ui_plugin_route`, and `user`.
+
+There are several additional Gateway return details:
+
+- `application` copied `client_id` and `client_secret` into the flat result
+  when those fields were present in the API response on a present operation.
+- `service_key` requested `secret` as an extra flat output field; it is only
+  returned if the API response contains it. These fields have no equivalent
+  nested input-safe key, so they are recorded as flat-only outputs, not aliases
+  to remove under this deprecation.
+- `authenticator_user` and `role_user_assignment` used custom helper paths.
+  A newly created assignment could return `id`, a fallback `name`, and
+  `summary_fields`. The role-user path did not add those fields when the
+  assignment already existed. `role_user_assignment` does not expose an ID for
+  `state: exists`.
+- `role_team_assignment` uses a custom `assignments` list when
+  `assignment_objects` is supplied; those entries do not create resource
+  aliases at the result root. The single/global path in the earlier module called
+  `create_if_needed()` without auto-exiting: a successful create could return
+  `id`, fallback `name`, and `summary_fields`; unchanged and `state: exists`
+  paths did not add those flat fields.
+- `settings` has a custom settings result, and `token` returns its token under
+  `ansible_facts`; neither follows the resource alias contract above.
+- `feature_flag` did not exist in the earlier Gateway module set and has
+  no flat-result compatibility aliases.
+
+## Controller resources
+
+The common AWX helper returned top-level `id` for successful create, update,
+unchanged, and delete paths. Successful creates also returned `name`. Its
+`state: exists` implementation returned only `id` for these modules:
+
+- `controller_credential`
+- `controller_credential_type`
+- `controller_organization`
+- `controller_project`
+- `credential_input_source`
+- `execution_environment`
+- `group`
+- `host`
+- `instance_group`
+- `inventory`
+- `inventory_source`
+- `job_template`
+- `label`
+- `notification_template`
+- `schedule`
+- `workflow_job_template`
+- `workflow_job_template_node`
+
+`instance` also retains the common create/update aliases, but its earlier module
+did not return a flat ID for `state: exists`. Other
+Controller action modules and newly introduced resources are excluded from the
+flat resource alias set. On supported copy paths, the earlier result also
+included `copied` and `copy_checks`; those operation details are not resource
+aliases.
+
+## EDA resources
+
+For the shared EDA resources `decision_environment`, `eda_credential`,
+`eda_credential_input_source`, `eda_credential_type`, and `event_stream`, the
+earlier helper returned top-level `id` for successful create, update, unchanged,
+and delete paths; it did not add `name`. `state: exists` returned a flat ID
+only for `eda_credential_input_source`.
+
+Custom EDA paths have additional rules:
+
+- `eda_controller_token` returns top-level `id` after create and successful
+  real delete. Its check-mode paths keep the ID nested or omit it.
+- `eda_project` returns top-level `id` for successful present operations and
+  successful real deletion; its check-mode paths vary by whether an existing
+  project needs an update.
+- `rulebook_activation` returns top-level `id` on its ordinary successful
+  create, update, delete, and restart paths. Its custom enable/disable
+  compatibility path adds an ID when the previously supported `enabled`
+  argument is used.
+- Copying an `eda_credential` returns change status without flat resource
+  fields. `rulebook_activation_copy` is a separate copy operation and is not a
+  resource alias in the earlier module implementation.
+
+## Implementation and documentation
+
+`plugins/action/base_action.py` holds the common module and operation allowlists.
+Custom action plugins retain their own documented result paths. The module
+RETURN docs and changelog mark retained flat resource aliases as deprecated in
+2026.12 for modules that document them. Remove those aliases in the next major
+collection series, not on a calendar date. Operation metadata such as
+`changed`, `copied`, and launch status is outside this deprecation.
+
+Product documentation is maintained outside this repository and still needs
+the corresponding migration note. Foundation review of the contract and
+removal policy is also pending.

@@ -294,6 +294,12 @@ role_team_assignment:
     The role assignment after the operation. For multi-object assignments
     (C(assignment_objects)) this reflects the first assignment; see C(assignments)
     for the full list. Internal fields (C(created), C(url), C(state)) are excluded.
+
+    On the single/global assignment path, a newly created assignment may also
+    return flat top-level C(id), C(name), and C(summary_fields) values. Those
+    aliases are deprecated in collection version 2026.12 and will be removed in
+    the next major series. Multi-object assignment results remain under
+    C(assignments).
   returned: when state is present or exists
   type: dict
   contains:
