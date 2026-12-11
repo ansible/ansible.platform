@@ -1,0 +1,8 @@
+---
+bugfixes:
+  - >-
+    platform SDK - POST and DELETE requests are now always single-attempt,
+    preventing retried deletes from reporting ``changed: false`` and
+    suppressing handlers. Retry delay jitter no longer exceeds the
+    configured maximum (https://issues.redhat.com/browse/AAP-105666).
+...
