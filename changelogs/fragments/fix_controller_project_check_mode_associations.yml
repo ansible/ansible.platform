@@ -1,7 +1,7 @@
 ---
 bugfixes:
   - >-
-    controller_project - Fix check mode always reporting ``changed: true``
-    when notification association options are specified, even when the
-    associations already match the current state.
+    controller_project, job_template - Fix check mode always reporting
+    ``changed: true`` when association or survey options are specified,
+    even when they already match the current state.
 ...
