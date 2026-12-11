@@ -294,7 +294,6 @@ class BaseResourceActionPlugin(ActionBase):
             {
                 "controller_credential",
                 "controller_credential_type",
-                "controller_organization",
                 "controller_project",
                 "credential_input_source",
                 "execution_environment",
@@ -359,7 +358,6 @@ class BaseResourceActionPlugin(ActionBase):
             {
                 "controller_credential",
                 "controller_credential_type",
-                "controller_organization",
                 "controller_project",
                 "credential_input_source",
                 "execution_environment",
@@ -1505,13 +1503,13 @@ class BaseResourceActionPlugin(ActionBase):
 
         # Gateway role_user_assignment used create_if_needed for present,
         # which did not add result fields when the assignment already existed.
+        # (role_user_assignment also has no flat ID on find/exists at all --
+        # enforced above by its absence from _FLAT_RESULT_EXISTS_MODULES.)
         if (
             service == "gateway"
             and self.MODULE_NAME in {"authenticator_user", "role_team_assignment", "role_user_assignment"}
             and operation in {"update", "unchanged"}
         ):
-            return {}
-        if service == "gateway" and self.MODULE_NAME == "role_user_assignment" and operation == "find":
             return {}
 
         fields = {"id"}

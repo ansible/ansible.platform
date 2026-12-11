@@ -63,4 +63,41 @@ EXAMPLES = """
 ...
 """
 
+RETURN = """
+changed:
+  description: Whether the service type was created, updated, or deleted.
+  returned: always
+  type: bool
+
+service_type:
+  description: >
+    The service type resource as it exists after the operation.
+
+    Flat top-level aliases for this resource are deprecated in collection
+    version 2026.12. Use the nested resource fields instead. Flat aliases
+    will be removed in the next major collection series.
+  returned: when state is present, exists, or enforced
+  type: dict
+  contains:
+    id:
+      description: Numeric database ID of the service type.
+      type: int
+    name:
+      description: Name of the service type.
+      type: str
+    ping_url:
+      description: Ping/status API path for the service type.
+      type: str
+    login_path:
+      description: API path to log in for the service type.
+      type: str
+    logout_path:
+      description: API path to log out for the service type.
+      type: str
+    service_index_path:
+      description: API path to the resource service index endpoint for the service type.
+      type: str
+...
+"""
+
 # This module is doc-only; the action plugin runs all logic via the manager.

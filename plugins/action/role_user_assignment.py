@@ -118,7 +118,10 @@ class ActionModule(BaseResourceActionPlugin):
                     )
                     all_changed = True
                     assignments.append(mgr_result)
-                    compat_flat.update(self._flat_result_compat_fields(mgr_result, "create"))
+                    # The earlier helper exited on the first successful create,
+                    # so preserve that operation's flat fields (first wins),
+                    # matching the absent branch's setdefault below.
+                    compat_flat = {**self._flat_result_compat_fields(mgr_result, "create"), **compat_flat}
 
                 elif state == "absent":
                     try:

@@ -124,4 +124,83 @@ EXAMPLES = """
 ...
 """
 
+RETURN = """
+changed:
+  description: Whether the service cluster was created, updated, or deleted.
+  returned: always
+  type: bool
+
+service_cluster:
+  description: >
+    The service cluster resource as it exists after the operation.
+
+    Flat top-level aliases for this resource are deprecated in collection
+    version 2026.12. Use the nested resource fields instead. Flat aliases
+    will be removed in the next major collection series.
+  returned: when state is present, exists, or enforced
+  type: dict
+  contains:
+    id:
+      description: Numeric database ID of the service cluster.
+      type: int
+    name:
+      description: Name of the service cluster.
+      type: str
+    service_type:
+      description: Name or ID of the service type for this cluster.
+      type: str
+    auth_type:
+      description: Authentication type for this service cluster.
+      type: str
+    upstream_hostname:
+      description: SNI and host header value used for this cluster, if set.
+      type: str
+    dns_discovery_type:
+      description: DNS discovery type used for this service.
+      type: str
+    dns_lookup_family:
+      description: DNS address selection control.
+      type: str
+    outlier_detection_enabled:
+      description: Whether outlier detection is used to eject unhealthy nodes.
+      type: bool
+    outlier_detection_consecutive_5xx:
+      description: Number of consecutive 5xx responses to consider a node unhealthy.
+      type: int
+    outlier_detection_interval_seconds:
+      description: Time interval between ejection analysis sweeps.
+      type: int
+    outlier_detection_base_ejection_time_seconds:
+      description: Base time a node is ejected for.
+      type: int
+    outlier_detection_max_ejection_percent:
+      description: Maximum percentage of nodes that can be ejected from the cluster.
+      type: int
+    outlier_detection_split_external_local_origin_errors:
+      description: Whether locally originated errors are tracked separately from externally originated 5xx responses.
+      type: bool
+    outlier_detection_consecutive_local_origin_failure:
+      description: Number of consecutive locally originated failures before Envoy ejects the host.
+      type: int
+    health_checks_enabled:
+      description: Whether health checks are used to determine node health.
+      type: bool
+    health_check_timeout_seconds:
+      description: Time to wait for a health check to complete.
+      type: int
+    health_check_interval_seconds:
+      description: Time between health check requests.
+      type: int
+    health_check_unhealthy_threshold:
+      description: Number of consecutive failed health checks before a node is considered unhealthy.
+      type: int
+    health_check_healthy_threshold:
+      description: Number of consecutive successful health checks before a node is considered healthy.
+      type: int
+    healthy_panic_threshold:
+      description: Percentage of failed hosts at which the proxy panics and routes traffic to all nodes.
+      type: int
+...
+"""
+
 # This module is doc-only; the action plugin runs all logic via the manager.

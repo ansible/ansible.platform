@@ -139,3 +139,70 @@ EXAMPLES = """
     state: absent
 ...
 """
+
+RETURN = """
+changed:
+  description: Whether the route was created, updated, or deleted.
+  returned: always
+  type: bool
+
+route:
+  description: >
+    The route resource as it exists after the operation.
+
+    Flat top-level aliases for this resource are deprecated in collection
+    version 2026.12. Use the nested resource fields instead. Flat aliases
+    will be removed in the next major collection series.
+  returned: when state is present, exists, or enforced
+  type: dict
+  contains:
+    id:
+      description: Numeric database ID of the route.
+      type: int
+    name:
+      description: Name of the route.
+      type: str
+    description:
+      description: Description of the route.
+      type: str
+    gateway_path:
+      description: Path on the AAP gateway this route listens on.
+      type: str
+    http_port:
+      description: Name or ID of the http port this route is served on.
+      type: str
+    service_cluster:
+      description: Name or ID of the service cluster this route proxies to.
+      type: str
+    is_service_https:
+      description: Whether the service cluster uses HTTPS.
+      type: bool
+    enable_gateway_auth:
+      description: Whether the gateway inserts a gateway token into the proxied request.
+      type: bool
+    enable_mtls:
+      description: Whether mutual TLS authentication is required.
+      type: bool
+    is_internal_route:
+      description: Whether the route is only accessible to other services.
+      type: bool
+    reject_failed_basic_auth:
+      description: Whether requests with invalid Basic credentials are rejected with a 401.
+      type: bool
+    service_path:
+      description: URL path on the service cluster traffic is routed to.
+      type: str
+    service_port:
+      description: Port on the service cluster traffic is routed to.
+      type: int
+    node_tags:
+      description: Comma-separated tags selecting which nodes receive traffic from this route.
+      type: str
+    request_timeout_seconds:
+      description: The request timeout in seconds for this route.
+      type: int
+    idle_timeout_seconds:
+      description: The idle timeout in seconds for this route.
+      type: int
+...
+"""

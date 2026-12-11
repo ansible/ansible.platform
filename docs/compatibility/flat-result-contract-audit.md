@@ -63,7 +63,6 @@ unchanged, and delete paths. Successful creates also returned `name`. Its
 
 - `controller_credential`
 - `controller_credential_type`
-- `controller_organization`
 - `controller_project`
 - `credential_input_source`
 - `execution_environment`

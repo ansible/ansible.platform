@@ -125,3 +125,61 @@ EXAMPLES = """
     state: absent
 ...
 """
+
+RETURN = """
+changed:
+  description: Whether the UI plugin route was created, updated, or deleted.
+  returned: always
+  type: bool
+
+ui_plugin_route:
+  description: >
+    The UI plugin route resource as it exists after the operation. Read-only,
+    auto-generated fields (C(gateway_path), C(service_path),
+    C(enable_gateway_auth), C(is_internal_route)) are not module input and are
+    excluded.
+
+    Flat top-level aliases for this resource are deprecated in collection
+    version 2026.12. Use the nested resource fields instead. Flat aliases
+    will be removed in the next major collection series.
+  returned: when state is present, exists, or enforced
+  type: dict
+  contains:
+    id:
+      description: Numeric database ID of the UI plugin route.
+      type: int
+    name:
+      description: Name of the UI plugin route.
+      type: str
+    description:
+      description: Description of the UI plugin route.
+      type: str
+    ui_plugin_path:
+      description: The relative path to the UI plugin on the service cluster.
+      type: str
+    http_port:
+      description: Name or ID of the http port this route is served on.
+      type: str
+    service_cluster:
+      description: Name or ID of the service cluster this route proxies to.
+      type: str
+    is_service_https:
+      description: Whether the service cluster uses HTTPS.
+      type: bool
+    service_port:
+      description: Port on the service cluster traffic is routed to.
+      type: int
+    node_tags:
+      description: Comma-separated tags selecting which nodes receive traffic from this route.
+      type: str
+    order:
+      description: The order in which routes are applied.
+      type: int
+    request_timeout_seconds:
+      description: The request timeout in seconds for this route.
+      type: int
+    idle_timeout_seconds:
+      description: The idle timeout in seconds for this route.
+      type: int
+...
+"""

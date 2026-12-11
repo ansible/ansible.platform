@@ -66,4 +66,39 @@ EXAMPLES = """
 ...
 """
 
+RETURN = """
+changed:
+  description: Whether the role definition was created, updated, or deleted.
+  returned: always
+  type: bool
+
+role_definition:
+  description: >
+    The role definition resource as it exists after the operation.
+
+    Flat top-level aliases for this resource are deprecated in collection
+    version 2026.12. Use the nested resource fields instead. Flat aliases
+    will be removed in the next major collection series.
+  returned: when state is present, exists, or enforced
+  type: dict
+  contains:
+    id:
+      description: Numeric database ID of the role definition.
+      type: int
+    name:
+      description: Name of the role definition.
+      type: str
+    description:
+      description: Description of the role definition.
+      type: str
+    content_type:
+      description: The content type the role applies to.
+      type: str
+    permissions:
+      description: The list of permission strings associated with the role.
+      type: list
+      elements: str
+...
+"""
+
 # This module is doc-only; the action plugin runs all logic via the manager.

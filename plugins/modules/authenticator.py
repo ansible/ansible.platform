@@ -125,4 +125,53 @@ EXAMPLES = """
 ...
 """
 
+RETURN = """
+changed:
+  description: Whether the authenticator was created, updated, or deleted.
+  returned: always
+  type: bool
+
+authenticator:
+  description: >
+    The authenticator resource as it exists after the operation.
+
+    Flat top-level aliases for this resource are deprecated in collection
+    version 2026.12. Use the nested resource fields instead. Flat aliases
+    will be removed in the next major collection series.
+  returned: when state is present, exists, or enforced
+  type: dict
+  contains:
+    id:
+      description: Numeric database ID of the authenticator.
+      type: int
+    name:
+      description: Name of the authenticator.
+      type: str
+    slug:
+      description: Immutable identifier for the authenticator.
+      type: str
+    enabled:
+      description: Whether the authenticator is enabled.
+      type: bool
+    create_objects:
+      description: Whether the authenticator may create objects (users, teams, organizations).
+      type: bool
+    remove_users:
+      description: Whether users are removed from other groups when authenticating from this source.
+      type: bool
+    type:
+      description: The authenticator plugin type.
+      type: str
+    configuration:
+      description: The configuration required by the authenticator plugin type.
+      type: dict
+    order:
+      description: The order in which this authenticator is tried.
+      type: int
+    auto_migrate_users_to:
+      description: The target authenticator that matching users are automatically migrated to.
+      type: str
+...
+"""
+
 # This module is doc-only; the action plugin runs all logic via the manager.
