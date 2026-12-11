@@ -404,6 +404,12 @@ class BaseResourceActionPlugin(ActionBase):
     def _is_resource_not_found(exc: Exception) -> bool:
         """Return whether a find error represents an ordinary missing resource.
 
+        A bare HTTP 404 is not sufficient: endpoint and routing failures
+        also return 404.  When a response body is available, only treat
+        it as resource absence if the body is valid JSON (the API's
+        standard not-found shape).  HTML or non-JSON bodies indicate a
+        routing or reverse-proxy error that must surface to the caller.
+
         Args:
             exc: Error raised while looking up a resource.
 
@@ -422,6 +428,9 @@ class BaseResourceActionPlugin(ActionBase):
         if status_code is None:
             status_code = getattr(exc, "code", None)
         if str(status_code) == "404":
+            response_body = BaseResourceActionPlugin._get_error_response_body(exc)
+            if response_body is not None and not BaseResourceActionPlugin._is_json_response(response_body):
+                return False
             return True
 
         message = str(exc).lower()
@@ -431,6 +440,39 @@ class BaseResourceActionPlugin(ActionBase):
             or message.startswith("resource not found")
             or (message.startswith("resource '") and message.endswith(" not found"))
         )
+
+    @staticmethod
+    def _get_error_response_body(exc: Exception) -> Optional[str]:
+        """Extract the response body string from an exception, if available."""
+        response = getattr(exc, "response", None)
+        if response is not None:
+            body = getattr(response, "text", None)
+            if body:
+                return body
+        details = getattr(exc, "details", None)
+        if isinstance(details, dict):
+            body = details.get("response_body")
+            if body:
+                return str(body)
+        body = getattr(exc, "response_body", None)
+        if body:
+            return str(body) if not isinstance(body, str) else body
+        return None
+
+    @staticmethod
+    def _is_json_response(body: str) -> bool:
+        """Return True if body looks like a JSON API response, not an HTML error page."""
+        stripped = body.strip()
+        if not stripped:
+            return True
+        if stripped.startswith(("<", "<!DOCTYPE", "<!doctype")):
+            return False
+        try:
+            import json
+            json.loads(stripped)
+            return True
+        except (ValueError, TypeError):
+            return False
 
     @staticmethod
     def _is_resource_scope_mismatch(exc: Exception) -> bool:

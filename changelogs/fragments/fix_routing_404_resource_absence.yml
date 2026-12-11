@@ -1,0 +1,9 @@
+---
+bugfixes:
+  - >-
+    Distinguish endpoint routing failures from resource absence when the
+    API returns HTTP 404. A non-JSON response body (such as an HTML error
+    page from a reverse proxy) is no longer treated as a missing resource,
+    preventing ``state: present`` from silently attempting to create a
+    resource after a routing or endpoint configuration error.
+...
