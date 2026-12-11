@@ -156,16 +156,13 @@ class ActionModule(BaseResourceActionPlugin):
             # ---- build clean result -------------------------------------------
             _strip = self._ANSIBLE_DIRECTIVES | (self._READ_ONLY_FIELDS - {"id"}) | {"changed", "object_ids", "assignments"}
 
-            # A state=exists miss fails for both scalar and list selectors. Keep
-            # a stable empty resource mapping so callers can inspect the result.
             if state == "exists" and not assignments:
                 result.update(
                     {
                         "changed": False,
-                        "failed": True,
+                        "failed": False,
                         "exists": False,
                         self.MODULE_NAME: {},
-                        "msg": "No %s found matching the given criteria" % self.MODULE_NAME,
                     }
                 )
                 return result

@@ -614,10 +614,9 @@ class TestRoleUserAssignmentExistsMiss(unittest.TestCase):
         )
         expected = {
             "changed": False,
-            "failed": True,
+            "failed": False,
             "exists": False,
             "role_user_assignment": {},
-            "msg": "No role_user_assignment found matching the given criteria",
         }
 
         for selector in selectors:
