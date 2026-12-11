@@ -7,8 +7,8 @@ request completely alone and moves only the socket.
 
     controller process                        gateway host
     ┌──────────────────────┐                  ┌──────────────────┐
-    │ urllib -> 127.0.0.1:p│──CONNECT──┐      │                  │
-    │  (HTTPS_PROXY)       │           │      │                  │
+    │ Requests session    │──CONNECT──┐      │                  │
+    │  via 127.0.0.1:p     │           │      │                  │
     └──────────────────────┘           ▼      │                  │
                               PlatformTunnel ──ssh -W──▶ fqdn:8446
                                        relay            (DNS + TCP
@@ -37,6 +37,7 @@ import base64
 import hmac
 import math
 import os
+import re
 import socket
 import subprocess
 import tempfile
@@ -50,6 +51,10 @@ except ImportError:  # pragma: no cover - py2 guard
 
 _HEAD_LIMIT = 65536
 _DEFAULT_CONNECT_TIMEOUT = 15
+_FIELD_NAME = re.compile(rb"[!#$%&'*+.^_`|~0-9A-Za-z-]+")
+_INVALID_FIELD_VALUE = re.compile(rb"[\x00-\x08\x0a-\x1f\x7f]")
+_CONTENT_LENGTH = re.compile(rb"[0-9]{1,19}")
+_PROXY_HEADERS = {b"proxy-authorization", b"proxy-connection", b"connection", b"upgrade"}
 
 
 class PlatformTunnel(object):
@@ -88,9 +93,8 @@ class PlatformTunnel(object):
         self.ssh_args = list(ssh_args or [])
         self.connect_timeout = connect_timeout
         self._channel_command = channel_command
-        self._auth_token = auth_token
         if auth_token is not None:
-            self._expected_auth = "Basic " + base64.b64encode(("tunnel:%s" % auth_token).encode("utf-8")).decode("ascii")
+            self._expected_auth = b"Basic " + base64.b64encode(("tunnel:%s" % auth_token).encode("utf-8"))
         else:
             self._expected_auth = None
 
@@ -198,28 +202,33 @@ class PlatformTunnel(object):
         try:
             conn.settimeout(self.connect_timeout)
             head = b""
-            while b"\r\n\r\n" not in head:
+            end = -1
+            while end == -1:
                 chunk = conn.recv(4096)
                 if not chunk:
                     return
                 head += chunk
-                if len(head) > _HEAD_LIMIT:
-                    _fail(conn, 400, "Bad Request")
-                    return
+                end = head.find(b"\r\n\r\n")
+                if (end + 4 if end >= 0 else len(head)) > _HEAD_LIMIT:
+                    raise ValueError("Request headers too large")
 
-            split_at = head.index(b"\r\n\r\n") + 4
-            head_block, leftover = head[:split_at], head[split_at:]
-            first_line, rest = head_block.split(b"\r\n", 1)
-            if self._expected_auth is not None and not _proxy_auth_ok(rest, self._expected_auth):
+            first_line, *header_lines = head[:end].split(b"\r\n")
+            headers = _parse_headers(header_lines)
+            auth = [value for name, value in headers if name == b"proxy-authorization"]
+            if len(auth) > 1:
+                raise ValueError("Duplicate proxy authorization")
+            if self._expected_auth is not None and (not auth or not hmac.compare_digest(auth[0], self._expected_auth)):
                 _auth_required(conn)
                 return
-            parts = first_line.decode("latin-1").split()
-            if len(parts) != 3:
-                _fail(conn, 400, "Bad Request")
-                return
-            method, target, version = parts
+            method, target, version = first_line.split()
+            if not _FIELD_NAME.fullmatch(method) or _INVALID_FIELD_VALUE.search(target):
+                raise ValueError("Invalid request line")
+            if version not in (b"HTTP/1.0", b"HTTP/1.1"):
+                raise ValueError("Unsupported HTTP version")
+            target = target.decode("latin-1")
+            leftover = head[end + 4 :]
 
-            if method.upper() == "CONNECT":
+            if method.upper() == b"CONNECT":
                 host, port = _split_target(target)
                 if not self._allowed(host, port):
                     _fail(conn, 403, "Forbidden")
@@ -232,21 +241,29 @@ class PlatformTunnel(object):
             # Plain HTTP through a proxy is absolute-form: rewrite to
             # origin-form and send it down the same kind of channel.
             parsed = urlsplit(target)
-            if parsed.scheme not in ("http", "https") or not parsed.hostname:
-                _fail(conn, 400, "Bad Request")
-                return
-            host, port = parsed.hostname, parsed.port or (443 if parsed.scheme == "https" else 80)
+            if parsed.scheme != "http" or not parsed.hostname:
+                raise ValueError("Expected an absolute HTTP URL")
+            host, port = parsed.hostname, parsed.port if parsed.port is not None else 80
             if not self._allowed(host, port):
                 _fail(conn, 403, "Forbidden")
                 return
             path = parsed.path or "/"
             if parsed.query:
                 path = "%s?%s" % (path, parsed.query)
+            body_length = _http_body_length(headers)
+            if len(leftover) > body_length:
+                raise ValueError("Data beyond the HTTP request body")
             child = self._spawn(host, port)
-            new_line = "%s %s %s\r\n" % (method, path, version)
-            child.stdin.write(new_line.encode("latin-1") + rest + leftover)
-            child.stdin.flush()
-            self._relay(conn, child)
+            new_line = b" ".join((method, path.encode("latin-1"), version)) + b"\r\n"
+            # Pass the rewritten headers and any buffered body through the
+            # same relay as CONNECT, with a limit on further request bytes.
+            initial = new_line + _origin_headers(headers) + leftover
+            self._relay(conn, child, initial, upstream_remaining=body_length - len(leftover))
+        except ValueError:
+            try:
+                _fail(conn, 400, "Bad Request")
+            except OSError:
+                pass
         except Exception:
             try:
                 _fail(conn, 502, "Bad Gateway")
@@ -287,7 +304,7 @@ class PlatformTunnel(object):
             self._children.add(child)
         return child
 
-    def _relay(self, conn, child, initial=b""):
+    def _relay(self, conn, child, initial=b"", upstream_remaining=None):
         conn.settimeout(None)
 
         if initial:
@@ -297,11 +314,19 @@ class PlatformTunnel(object):
         downstream_done = threading.Event()
 
         def upstream():
+            remaining = upstream_remaining
             try:
                 while True:
-                    data = conn.recv(65536)
+                    # Once a plain HTTP body is complete, watch for client
+                    # disconnect without ever forwarding a second request.
+                    size = 65536 if remaining is None else min(65536, max(1, remaining))
+                    data = conn.recv(size)
                     if not data:
                         break
+                    if remaining is not None:
+                        if remaining == 0:
+                            break
+                        remaining -= len(data)
                     child.stdin.write(data)
                     child.stdin.flush()
             except OSError:
@@ -346,14 +371,30 @@ class PlatformTunnel(object):
             self._children.discard(child)
 
 
-def _proxy_auth_ok(header_block, expected):
-    for line in header_block.split(b"\r\n"):
-        if b":" not in line:
-            continue
-        name, value = line.split(b":", 1)
-        if name.strip().lower() == b"proxy-authorization":
-            return hmac.compare_digest(value.strip().decode("latin-1"), expected)
-    return False
+def _parse_headers(lines):
+    headers = []
+    for line in lines:
+        name, separator, value = line.partition(b":")
+        if not separator or not _FIELD_NAME.fullmatch(name) or _INVALID_FIELD_VALUE.search(value):
+            raise ValueError("Malformed HTTP header")
+        headers.append((name.lower(), value.strip(b" \t")))
+    return headers
+
+
+def _http_body_length(headers):
+    lengths = [value for name, value in headers if name == b"content-length"]
+    if any(name == b"transfer-encoding" for name, _value in headers):
+        raise ValueError("Transfer-Encoding is unsupported")
+    if not lengths:
+        return 0
+    if len(lengths) != 1 or not _CONTENT_LENGTH.fullmatch(lengths[0]):
+        raise ValueError("Invalid Content-Length")
+    return int(lengths[0])
+
+
+def _origin_headers(headers):
+    lines = [name + b": " + value for name, value in headers if name not in _PROXY_HEADERS]
+    return b"\r\n".join(lines + [b"Connection: close", b"", b""])
 
 
 def _auth_required(conn):

@@ -204,9 +204,10 @@ def main():
         # this process.  A manager outlives the connection that asked for the
         # tunnel, so handing it a pre-bound port (or closing the tunnel when
         # that connection went away) would leave later requests talking to a
-        # socket nobody is listening on.  Opened before any transport is built:
-        # PlatformService uses requests, which reads the proxy at request time.
+        # socket nobody is listening on. Open the proxy before creating the
+        # service's HTTP session.
         _tunnel = None
+        _authenticated_proxy_url = None
         _tunnel_ssh_host = os.environ.get("ANSIBLE_PLATFORM_TUNNEL_SSH_HOST")
         if _tunnel_ssh_host:
             from urllib.parse import urlsplit
@@ -228,29 +229,11 @@ def main():
                 ssh_args=shlex.split(_ssh_args),
                 auth_token=_token,
             )
-            _proxy_url = _tunnel.start()
-            # The client (ansible Request -> urllib) resolves proxies via
-            # getproxies() at opener-build time.  Hand it a credentialed URL
-            # without ever writing the token to the environment, where
-            # same-UID processes could read it from /proc/<pid>/environ.
-            # Scoped to this spawned manager process only: the playbook and
-            # other controller processes are untouched.  ansible's Request
-            # offers no per-request proxy-credentials hook (only use_proxy),
-            # so this process-local patch is the supported-callable path.
-            import urllib.request as _urllib_request
-
-            _cred_proxy = "http://tunnel:%s@127.0.0.1:%d" % (_token, _tunnel.port_local)
-
-            def _get_tunnel_proxies():
-                return {"http": _cred_proxy, "https": _cred_proxy}
-
-            _urllib_request.getproxies = _get_tunnel_proxies
-            # Plain uncredentialed proxy for anything else that consults the
-            # environment; such clients get a 407 and fail closed.
-            for _name in ("HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy"):
-                os.environ[_name] = _proxy_url
-            for _name in ("NO_PROXY", "no_proxy"):
-                os.environ[_name] = ""
+            _tunnel.start()
+            # Pass the proxy to Requests before its first API call. Requests can
+            # cache urllib's proxy lookup on import, and putting the credentials
+            # in the environment would expose the tunnel token to local readers.
+            _authenticated_proxy_url = "http://tunnel:%s@127.0.0.1:%d" % (_token, _tunnel.port_local)
             with open(error_log, "a") as f:
                 f.write(f"SSH tunnel up via {_tunnel_ssh_host} (authenticated proxy)\n")
                 f.flush()
@@ -270,7 +253,7 @@ def main():
                     f.write("About to create PlatformService (background thread)...\n")
                     f.write("=" * 80 + "\n")
                     f.flush()
-                svc = PlatformService(config)
+                svc = PlatformService(config, proxy_url=_authenticated_proxy_url)
                 _service_container["service"] = svc
                 with open(error_log, "a") as f:
                     f.write("=" * 80 + "\n")

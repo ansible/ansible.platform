@@ -22,17 +22,249 @@ Covers:
 
 from __future__ import absolute_import, division, print_function
 
+import base64
 import socket
+import ssl
+import subprocess
 import sys
 import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from unittest.mock import MagicMock, patch
 
 import pytest
 from ansible_collections.ansible.platform.plugins.connection.http import Connection
+from ansible_collections.ansible.platform.plugins.plugin_utils.manager import manager_process
+from ansible_collections.ansible.platform.plugins.plugin_utils.manager.process_manager import ProcessManager
+from ansible_collections.ansible.platform.plugins.plugin_utils.manager.rpc_client import ManagerRPCClient
 from ansible_collections.ansible.platform.plugins.plugin_utils.platform.config import GatewayConfig
 from ansible_collections.ansible.platform.plugins.plugin_utils.platform.tunnel import PlatformTunnel
 
 HTTP_MODULE = "ansible_collections.ansible.platform.plugins.connection.http"
+
+
+@pytest.mark.parametrize("proxy_auth", [b"", b"Basic invalid", b"Basic \xff"])
+def test_tunnel_rejects_bad_credentials_before_starting_ssh(proxy_auth):
+    tunnel = PlatformTunnel("gateway.invalid", 443, auth_token="test-token")
+    client, proxy = socket.socketpair()
+    with client, proxy, patch.object(tunnel, "_spawn") as spawn:
+        client.settimeout(2)
+        header = b"Proxy-Authorization: " + proxy_auth + b"\r\n" if proxy_auth else b""
+        client.sendall(b"CONNECT gateway.invalid:443 HTTP/1.1\r\n" + header + b"\r\n")
+        tunnel._handle(proxy)
+        assert client.recv(4096).startswith(b"HTTP/1.1 407 Proxy Authentication Required\r\n")
+        spawn.assert_not_called()
+
+
+def test_authenticated_http_proxy_removes_proxy_authorization_from_forwarded_request():
+    token = base64.b64encode(b"tunnel:test-token")
+    tunnel = PlatformTunnel("gateway.invalid", 80, auth_token="test-token")
+    client, proxy = socket.socketpair()
+    child = MagicMock()
+    child.poll.return_value = 0
+    with client, proxy, patch.object(tunnel, "_spawn", return_value=child), patch.object(tunnel, "_relay") as relay:
+        client.sendall(
+            b"POST http://gateway.invalid/settings/?page=2 HTTP/1.1\r\n"
+            b"Host: gateway.invalid\r\n"
+            b"Proxy-Authorization: Basic " + token + b"\r\n"
+            b"Authorization: Bearer gateway-token\r\nContent-Length: 7\r\n\r\npayload"
+        )
+        tunnel._handle(proxy)
+
+    _, _, forwarded = relay.call_args.args
+    assert relay.call_args.kwargs["upstream_remaining"] == 0
+    assert forwarded.startswith(b"POST /settings/?page=2 HTTP/1.1\r\n")
+    assert b"authorization: Bearer gateway-token\r\n" in forwarded
+    assert forwarded.endswith(b"\r\n\r\npayload")
+    assert b"proxy-authorization:" not in forwarded.lower()
+    assert token not in forwarded
+
+
+@pytest.mark.parametrize("target", [b"CONNECT gateway.invalid:80", b"GET http://gateway.invalid/"])
+@pytest.mark.parametrize("header", [b"\tcontinued", b"Host : gateway.invalid", b"X-Test: bad\x00value"])
+def test_tunnel_rejects_malformed_headers(target, header):
+    tunnel = PlatformTunnel("gateway.invalid", 80)
+    client, proxy = socket.socketpair()
+    with client, proxy, patch.object(tunnel, "_spawn") as spawn:
+        client.settimeout(2)
+        client.sendall(target + b" HTTP/1.1\r\n" + header + b"\r\n\r\n")
+        tunnel._handle(proxy)
+        assert client.recv(4096).startswith(b"HTTP/1.1 400 Bad Request\r\n")
+        spawn.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "headers_and_body",
+    [
+        b"Content-Length: 0\r\nContent-Length: 0\r\n\r\n",
+        b"Content-Length: invalid\r\n\r\n",
+        b"Transfer-Encoding: chunked\r\n\r\n",
+        b"Content-Length: 1\r\n\r\nabc",
+    ],
+)
+def test_plain_http_requires_unambiguous_body_framing(headers_and_body):
+    tunnel = PlatformTunnel("gateway.invalid", 80)
+    client, proxy = socket.socketpair()
+    with client, proxy, patch.object(tunnel, "_spawn") as spawn:
+        client.settimeout(2)
+        client.sendall(b"POST http://gateway.invalid/ HTTP/1.1\r\n" + headers_and_body)
+        tunnel._handle(proxy)
+        assert client.recv(4096).startswith(b"HTTP/1.1 400 Bad Request\r\n")
+        spawn.assert_not_called()
+
+
+def test_plain_http_relays_body_arriving_after_headers():
+    command = """\
+import sys
+while sys.stdin.buffer.readline() != b"\\r\\n":
+    pass
+sys.stdout.buffer.write(b"ready")
+sys.stdout.buffer.flush()
+sys.stdout.buffer.write(sys.stdin.buffer.read(7))
+"""
+    tunnel = PlatformTunnel("gateway.invalid", 80, channel_command=[sys.executable, "-c", command])
+    client, proxy = socket.socketpair()
+    worker = threading.Thread(target=tunnel._handle, args=(proxy,), daemon=True)
+    worker.start()
+    try:
+        with client, client.makefile("rb") as stream:
+            client.settimeout(3)
+            client.sendall(b"POST http://gateway.invalid/ HTTP/1.1\r\nContent-Length: 7\r\n\r\n")
+            assert stream.read(5) == b"ready"
+            client.sendall(b"payload")
+            assert stream.read() == b"payload"
+    finally:
+        tunnel.stop()
+        worker.join(timeout=3)
+    assert not worker.is_alive()
+
+
+@pytest.mark.parametrize("scheme", ["http", "https"])
+def test_manager_uses_authenticated_tunnel_without_forwarding_proxy_credentials(monkeypatch, tmp_path, scheme):
+    received = []
+
+    class Gateway(BaseHTTPRequestHandler):
+        protocol_version = "HTTP/1.1"
+
+        def do_GET(self):
+            received.append(self.headers)
+            payload = b'{"custom_login_info":"through the tunnel"}'
+            self.send_response(200)
+            self.send_header("X-API-Version", "1")
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(payload)))
+            if self.close_connection:
+                self.send_header("Connection", "close")
+            self.end_headers()
+            self.wfile.write(payload)
+
+        def log_message(self, *_args):
+            pass
+
+    if scheme == "https":
+        cert = tmp_path / "ca.pem"
+        key = tmp_path / "key.pem"
+        subprocess.run(
+            [
+                "openssl",
+                "req",
+                "-x509",
+                "-newkey",
+                "rsa:2048",
+                "-nodes",
+                "-days",
+                "1",
+                "-subj",
+                "/CN=gateway.invalid",
+                "-addext",
+                "subjectAltName=DNS:gateway.invalid",
+                "-keyout",
+                str(key),
+                "-out",
+                str(cert),
+            ],
+            check=True,
+            capture_output=True,
+        )
+        monkeypatch.setenv("REQUESTS_CA_BUNDLE", str(cert))
+    with ThreadingHTTPServer(("127.0.0.1", 0), Gateway) as server:
+        if scheme == "https":
+            context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+            context.load_cert_chain(cert, key)
+            server.socket = context.wrap_socket(server.socket, server_side=True)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        ssh = tmp_path / "ssh"
+        ssh.write_text(
+            f"""#!{sys.executable}
+import os
+import socket
+import sys
+import threading
+
+if "-W" not in sys.argv:
+    sys.exit(0)
+with socket.create_connection(("127.0.0.1", {server.server_port})) as remote:
+    def forward():
+        while data := os.read(0, 65536):
+            remote.sendall(data)
+    threading.Thread(target=forward, daemon=True).start()
+    while data := remote.recv(65536):
+        sys.stdout.buffer.write(data)
+        sys.stdout.buffer.flush()
+""",
+            encoding="utf-8",
+        )
+        ssh.chmod(0o700)
+        monkeypatch.setenv("PATH", str(tmp_path) + ":/usr/bin")
+        monkeypatch.setenv("TMPDIR", str(tmp_path))
+        monkeypatch.setenv("NO_PROXY", "gateway.invalid")
+        monkeypatch.setenv("HTTPS_PROXY", "http://ambient.invalid:1")
+        monkeypatch.setenv("HTTP_PROXY", "http://ambient.invalid:1")
+        config = GatewayConfig(
+            base_url=f"{scheme}://gateway.invalid:{server.server_port}",
+            username="test",
+            password="test",
+            request_timeout=2,
+            max_retries=0,
+            tunnel_ssh_host="ssh-alias",
+        )
+        script = Path(manager_process.__file__)
+        # Requests captures urllib's getproxies callable when imported.
+        bootstrap = tmp_path / "manager_bootstrap.py"
+        bootstrap.write_text(f"import requests\nimport runpy\nrunpy.run_path({str(script)!r}, run_name='__main__')\n", encoding="utf-8")
+        # AF_UNIX paths have a small OS limit, so use a short socket directory.
+        with TemporaryDirectory(prefix="pr427-", dir="/tmp") as directory:
+            rpc = Path(directory) / "rpc"
+            manager = ProcessManager.spawn_manager_process(
+                script_path=bootstrap,
+                socket_dir=directory,
+                socket_path=str(rpc),
+                identifier="test",
+                gateway_config=config,
+                authkey_b64="dGVzdA==",
+            )
+            try:
+                deadline = time.monotonic() + 10
+                while not rpc.is_socket() and manager.poll() is None and time.monotonic() < deadline:
+                    time.sleep(0.05)
+                assert rpc.is_socket()
+                client = ManagerRPCClient(config.base_url, str(rpc), b"test")
+                for _ in range(2):
+                    assert client.execute("find", "settings", {})["settings"]["custom_login_info"] == "through the tunnel"
+                assert len(received) >= 2
+                assert all("Proxy-Authorization" not in headers for headers in received)
+            finally:
+                manager.terminate()
+                try:
+                    manager.wait(timeout=10)
+                except subprocess.TimeoutExpired:
+                    manager.kill()
+                    manager.wait(timeout=2)
+                server.shutdown()
+                thread.join(timeout=2)
 
 
 def _make_connection():
