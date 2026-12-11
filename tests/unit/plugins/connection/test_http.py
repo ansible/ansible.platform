@@ -73,7 +73,9 @@ def test_authenticated_http_proxy_removes_proxy_authorization_from_forwarded_req
         )
         tunnel._handle(proxy)
 
-    _, _, forwarded = relay.call_args.args
+    proxy_socket, ssh_child, forwarded = relay.call_args.args
+    assert proxy_socket is proxy
+    assert ssh_child is child
     assert relay.call_args.kwargs["upstream_remaining"] == 0
     assert forwarded.startswith(b"POST /settings/?page=2 HTTP/1.1\r\n")
     assert b"authorization: Bearer gateway-token\r\n" in forwarded
@@ -252,7 +254,7 @@ with socket.create_connection(("127.0.0.1", {server.server_port})) as remote:
                     time.sleep(0.05)
                 assert rpc.is_socket()
                 client = ManagerRPCClient(config.base_url, str(rpc), b"test")
-                for _ in range(2):
+                for _request in range(2):
                     assert client.execute("find", "settings", {})["settings"]["custom_login_info"] == "through the tunnel"
                 assert len(received) >= 2
                 assert all("Proxy-Authorization" not in headers for headers in received)
