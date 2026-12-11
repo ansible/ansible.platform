@@ -122,7 +122,9 @@ class TestAssociationReconciliation(unittest.TestCase):
             action._client = manager
             result = action.run(task_vars={})
 
-        manager.manage_associations.assert_called_once_with(BASE_PATH, 5, "credentials", ["Local"], "credentials", "name", service="controller")
+        manager.manage_associations.assert_called_once_with(
+            BASE_PATH, 5, "credentials", ["Local"], "credentials", "name", service="controller", check_mode=False
+        )
         self.assertTrue(result["changed"])
 
     def test_survey_spec_applied_after_create(self):
@@ -134,7 +136,7 @@ class TestAssociationReconciliation(unittest.TestCase):
             action._client = manager
             result = action.run(task_vars={})
 
-        manager.manage_sub_resource.assert_called_once_with(BASE_PATH, 5, "survey_spec", {"name": "survey"})
+        manager.manage_sub_resource.assert_called_once_with(BASE_PATH, 5, "survey_spec", {"name": "survey"}, check_mode=False)
         self.assertTrue(result["changed"])
 
     def test_no_reconciliation_fields_means_no_manager_calls(self):
@@ -232,17 +234,19 @@ class TestAssociationReconciliation(unittest.TestCase):
 
 
 class TestCheckMode(unittest.TestCase):
-    def test_check_mode_never_calls_manage_associations(self):
+    def test_check_mode_calls_manage_associations_with_check_mode(self):
         action = _action({"name": "Ping", "credentials": ["Local"], "state": "present"}, check_mode=True)
         manager = MagicMock()
+        manager.manage_associations.return_value = False
 
-        with patch.object(BaseResourceActionPlugin, "run", return_value={"changed": True, "failed": False, "id": 5}):
+        with patch.object(BaseResourceActionPlugin, "run", return_value={"changed": False, "failed": False, "id": 5}):
             action._client = manager
             result = action.run(task_vars={})
 
-        manager.manage_associations.assert_not_called()
-        manager.manage_sub_resource.assert_not_called()
-        self.assertTrue(result["changed"])
+        manager.manage_associations.assert_called_once_with(
+            BASE_PATH, 5, "credentials", ["Local"], "credentials", "name", service="controller", check_mode=True
+        )
+        self.assertFalse(result["changed"])
 
     def test_check_mode_reports_no_change_when_no_reconcile_fields_set(self):
         action = _action({"name": "Ping", "state": "present"}, check_mode=True)
