@@ -15,7 +15,6 @@ class AnsibleEventStream:
     new_name: Optional[str] = None
     credential_name: Optional[str] = None
     organization_name: Optional[str] = None
-    event_stream_type: Optional[str] = None  # Deprecated, ignored
     headers: Optional[str] = None
     forward_events: Optional[bool] = None
     uuid: Optional[str] = None
