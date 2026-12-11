@@ -4,7 +4,7 @@
 """Verify DirectHTTPClient._update_resource enforced-update nulling matches PlatformService."""
 
 from dataclasses import dataclass
-from typing import Any, ClassVar, Dict, Optional
+from typing import ClassVar, Dict, Optional
 from unittest.mock import MagicMock
 
 from ansible_collections.ansible.platform.plugins.plugin_utils.platform.direct_client import DirectHTTPClient
