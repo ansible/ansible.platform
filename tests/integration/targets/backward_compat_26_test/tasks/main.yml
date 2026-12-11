@@ -340,7 +340,7 @@
       ansible.platform.role_user_assignment:
         role_definition: "{{ custom_role.name }}"
         user: "{{ joe.username }}"
-        object_id: "{{ org.id }}"
+        object_ids: ["{{ org.id }}"]
       register: rua
 
     - name: "[rua] Assert changed"
@@ -452,7 +452,7 @@
       ansible.platform.role_user_assignment:
         role_definition: "{{ custom_role.name }}"
         user: "{{ joe.username }}"
-        object_id: "{{ org.id }}"
+        object_ids: ["{{ org.id }}"]
         state: absent
       register: _cleanup_rua
       failed_when: _cleanup_rua.failed and 'Not Found' not in (_cleanup_rua.msg | default(''))

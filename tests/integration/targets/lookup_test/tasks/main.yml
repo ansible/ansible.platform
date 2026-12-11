@@ -55,13 +55,13 @@
       ansible.platform.role_user_assignment:
         role_definition: Organization Admin
         user_id: "{{ user2.id }}"
-        object_id: "{{ org1.id }}"
+        object_ids: ["{{ org1.id }}"]
 
     - name: Make admin user admin of org1
       ansible.platform.role_user_assignment:
         role_definition: Organization Admin
         user_id: "{{ admin1.id }}"
-        object_id: "{{ org1.id }}"
+        object_ids: ["{{ org1.id }}"]
 
     # Baseline: count manager processes already running (persistent managers from
     # the action module tasks above stay alive until play_end and must not skew
