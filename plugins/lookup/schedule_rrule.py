@@ -4,13 +4,6 @@ from __future__ import absolute_import, division, print_function
 
 __metaclass__ = type
 
-import re
-from datetime import datetime
-
-from ansible.errors import AnsibleError
-from ansible.module_utils.six import raise_from
-from ansible.plugins.lookup import LookupBase
-
 DOCUMENTATION = """
     name: schedule_rrule
     author: John Westcott IV (@john-westcott-iv)
@@ -94,6 +87,13 @@ _raw:
   type: string
 ...
 """
+
+import re  # noqa: E402
+from datetime import datetime  # noqa: E402
+
+from ansible.errors import AnsibleError  # noqa: E402
+from ansible.plugins.lookup import LookupBase  # noqa: E402
+
 try:
     import pytz
     from dateutil import rrule
@@ -104,10 +104,9 @@ else:
 
 
 class LookupModule(LookupBase):
-    # plugin constructor
     def __init__(self, *args, **kwargs):
         if LIBRARY_IMPORT_ERROR:
-            raise_from(AnsibleError("{0}".format(LIBRARY_IMPORT_ERROR)), LIBRARY_IMPORT_ERROR)
+            raise AnsibleError("{0}".format(LIBRARY_IMPORT_ERROR)) from LIBRARY_IMPORT_ERROR
         super().__init__(*args, **kwargs)
 
         self.frequencies = {
@@ -162,29 +161,25 @@ class LookupModule(LookupBase):
             "interval": kwargs.get("every", 1),
         }
 
-        # All frequencies can use a start date
         if "start_date" in kwargs:
             try:
                 rrule_kwargs["dtstart"] = LookupModule.parse_date_time(kwargs["start_date"])
             except Exception as e:
-                raise_from(AnsibleError("Parameter start_date must be in the format YYYY-MM-DD [HH:MM:SS]"), e)
+                raise AnsibleError("Parameter start_date must be in the format YYYY-MM-DD [HH:MM:SS]") from e
 
-        # If we are a none frequency we don't need anything else
         if frequency == "none":
             rrule_kwargs["count"] = 1
         else:
-            # All non-none frequencies can have an end_on option
             if "end_on" in kwargs:
                 end_on = kwargs["end_on"]
                 if re.match(r"^\d+$", end_on):
-                    rrule_kwargs["count"] = end_on
+                    rrule_kwargs["count"] = int(end_on)
                 else:
                     try:
                         rrule_kwargs["until"] = LookupModule.parse_date_time(end_on)
                     except Exception as e:
-                        raise_from(AnsibleError("Parameter end_on must either be an integer or in the format YYYY-MM-DD [HH:MM:SS]"), e)
+                        raise AnsibleError("Parameter end_on must either be an integer or in the format YYYY-MM-DD [HH:MM:SS]") from e
 
-            # A week-based frequency can also take the on_days parameter
             if frequency == "week" and "on_days" in kwargs:
                 days = []
                 for day in kwargs["on_days"].split(","):
@@ -195,7 +190,6 @@ class LookupModule(LookupBase):
 
                 rrule_kwargs["byweekday"] = days
 
-            # A month-based frequency can also deal with month_day_number and on_the options
             if frequency == "month":
                 if "month_day_number" in kwargs and "on_the" in kwargs:
                     raise AnsibleError("Month based frequencies can have month_day_number or on_the but not both")
@@ -206,7 +200,7 @@ class LookupModule(LookupBase):
                         if my_month_day < 1 or my_month_day > 31:
                             raise Exception()
                     except Exception as e:
-                        raise_from(AnsibleError("month_day_number must be between 1 and 31"), e)
+                        raise AnsibleError("month_day_number must be between 1 and 31") from e
 
                     rrule_kwargs["bymonthday"] = my_month_day
 
@@ -214,7 +208,7 @@ class LookupModule(LookupBase):
                     try:
                         (occurance, weekday) = kwargs["on_the"].split(" ")
                     except Exception as e:
-                        raise_from(AnsibleError("on_the parameter must be two words separated by a space"), e)
+                        raise AnsibleError("on_the parameter must be two words separated by a space") from e
 
                     if weekday not in self.weekdays:
                         raise AnsibleError("Weekday portion of on_the parameter is not valid")
@@ -226,17 +220,13 @@ class LookupModule(LookupBase):
 
         my_rule = rrule.rrule(**rrule_kwargs)
 
-        # All frequencies can use a timezone but rrule can't support the format that AWX uses.
-        # So we will do a string manip here if we need to
         timezone = "America/New_York"
         if "timezone" in kwargs:
             if kwargs["timezone"] not in pytz.all_timezones:
                 raise AnsibleError("Timezone parameter is not valid")
             timezone = kwargs["timezone"]
 
-        # rrule puts a \n in the rule instad of a space and can't handle timezones
         return_rrule = str(my_rule).replace("\n", " ").replace("DTSTART:", "DTSTART;TZID={0}:".format(timezone))
-        # AWX requires an interval. rrule will not add interval if it's set to 1
         if kwargs.get("every", 1) == 1:
             return_rrule = "{0};INTERVAL=1".format(return_rrule)
 
