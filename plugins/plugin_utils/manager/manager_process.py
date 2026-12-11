@@ -8,6 +8,7 @@ This is executed as a separate process via subprocess to avoid multiprocessing i
 import base64
 import json
 import os
+import shlex
 import sys
 import traceback
 from pathlib import Path
@@ -198,6 +199,45 @@ def main():
                 f.flush()
             raise
 
+        # ── SSH tunnel ──────────────────────────────────────────────────────
+        # The manager owns the listener so the proxy lives exactly as long as
+        # this process.  A manager outlives the connection that asked for the
+        # tunnel, so handing it a pre-bound port (or closing the tunnel when
+        # that connection went away) would leave later requests talking to a
+        # socket nobody is listening on. Open the proxy before creating the
+        # service's HTTP session.
+        _tunnel = None
+        _authenticated_proxy_url = None
+        _tunnel_ssh_host = os.environ.get("ANSIBLE_PLATFORM_TUNNEL_SSH_HOST")
+        if _tunnel_ssh_host:
+            from urllib.parse import urlsplit
+
+            from ansible_collections.ansible.platform.plugins.plugin_utils.platform.tunnel import PlatformTunnel
+
+            _parsed = urlsplit(config.base_url)
+            if not _parsed.hostname:
+                raise ValueError("Cannot open an SSH tunnel without a Gateway hostname")
+            _port = _parsed.port or (443 if _parsed.scheme == "https" else 80)
+            _ssh_args = os.environ.get("ANSIBLE_PLATFORM_TUNNEL_SSH_ARGS") or ""
+            import secrets as _secrets
+
+            _token = _secrets.token_urlsafe(32)
+            _tunnel = PlatformTunnel(
+                host=_parsed.hostname,
+                port=_port,
+                ssh_host=_tunnel_ssh_host,
+                ssh_args=shlex.split(_ssh_args),
+                auth_token=_token,
+            )
+            _tunnel.start()
+            # Pass the proxy to Requests before its first API call. Requests can
+            # cache urllib's proxy lookup on import, and putting the credentials
+            # in the environment would expose the tunnel token to local readers.
+            _authenticated_proxy_url = "http://tunnel:%s@127.0.0.1:%d" % (_token, _tunnel.port_local)
+            with open(error_log, "a") as f:
+                f.write(f"SSH tunnel up via {_tunnel_ssh_host} (authenticated proxy)\n")
+                f.flush()
+
         # Lazy-init: start the socket server first so the action plugin can connect
         # immediately, then initialize PlatformService in a background thread.
         import threading
@@ -213,7 +253,7 @@ def main():
                     f.write("About to create PlatformService (background thread)...\n")
                     f.write("=" * 80 + "\n")
                     f.flush()
-                svc = PlatformService(config)
+                svc = PlatformService(config, proxy_url=_authenticated_proxy_url)
                 _service_container["service"] = svc
                 with open(error_log, "a") as f:
                     f.write("=" * 80 + "\n")
@@ -247,6 +287,8 @@ def main():
             svc = _service_container.get("service")
             if svc is not None:
                 svc.shutdown()
+            if _tunnel is not None:
+                _tunnel.stop()
 
         # Register callables BEFORE creating the socket so they're available
         # as soon as the action plugin connects.

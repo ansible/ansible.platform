@@ -8,8 +8,10 @@ from __future__ import annotations
 
 import base64
 import logging
+import os
 import threading
 import time
+from dataclasses import replace
 from multiprocessing.managers import BaseManager
 from socketserver import ThreadingMixIn
 from typing import TYPE_CHECKING, Any, Dict, Optional, Tuple
@@ -65,13 +67,21 @@ class PlatformService(BaseAPIClient):
         verify_ssl: SSL verification flag
     """
 
-    def __init__(self, config: GatewayConfig):
+    def __init__(self, config: GatewayConfig, *, proxy_url: Optional[str] = None):
         """
         Initialize platform service.
 
         Args:
             config: Gateway configuration
+            proxy_url: Manager-local authenticated tunnel proxy.
         """
+        if proxy_url is not None and config.requests_verify is True:
+            # Disabling trust_env also skips Requests' CA bundle lookup. Use
+            # the same environment fallback when verification is enabled and
+            # the configuration does not already specify a CA bundle.
+            ca_bundle = os.environ.get("REQUESTS_CA_BUNDLE") or os.environ.get("CURL_CA_BUNDLE")
+            if ca_bundle:
+                config = replace(config, ca_bundle=ca_bundle)
         super().__init__(config)
 
         self.credential_manager = get_credential_manager()
@@ -88,6 +98,13 @@ class PlatformService(BaseAPIClient):
 
         requests = _get_requests()
         self.session = requests.Session()
+        if proxy_url is not None:
+            # Requests merges environment proxies into individual requests
+            # ahead of session defaults. Disable that merge for this session so
+            # the uncredentialed environment address cannot replace the
+            # authenticated proxy. Both schemes use the same loopback listener.
+            self.session.trust_env = False
+            self.session.proxies.update(http=proxy_url, https=proxy_url)
         self.session.headers.update({"User-Agent": "Ansible Platform Collection", "Accept": "application/json", "Content-Type": "application/json"})
 
         self._auth_lock = threading.Lock()

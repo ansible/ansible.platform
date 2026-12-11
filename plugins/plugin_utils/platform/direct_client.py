@@ -76,6 +76,7 @@ class DirectHTTPClient(BaseAPIClient):
         # Initialize session using Ansible's Request (like current collection)
         # This is more compatible with Ansible worker processes
         tls_kwargs = self._ansible_tls_kwargs()
+
         self.session = Request(
             cookies=CookieJar(),
             validate_certs=tls_kwargs["validate_certs"],

@@ -41,6 +41,34 @@ options:
         key: persistent
     env:
       - name: ANSIBLE_PLATFORM_PERSISTENT
+  tunnel:
+    description:
+      - Carry Gateway API traffic through an SSH tunnel instead of connecting from the controller directly.
+      - The Gateway URL is left untouched, so TLS hostname verification still applies; only the socket moves.
+      - Requires SSH access from the controller to the Gateway host.
+    type: boolean
+    default: false
+    vars:
+      - name: ansible_platform_tunnel
+    ini:
+      - section: platform_connection
+        key: tunnel
+    env:
+      - name: ANSIBLE_PLATFORM_TUNNEL
+  tunnel_ssh_host:
+    description:
+      - SSH destination used for the tunnel. Defaults to the hostname in the Gateway URL.
+      - Any ~/.ssh/config alias, user, key or ProxyJump applies as usual.
+    type: str
+    vars:
+      - name: ansible_platform_tunnel_ssh_host
+  tunnel_ssh_args:
+    description:
+      - Extra arguments for the C(ssh) channel command.
+      - ControlMaster options are added automatically; overriding them will cost one SSH handshake per HTTP request.
+    type: str
+    vars:
+      - name: ansible_platform_tunnel_ssh_args
 """
 
 import base64
@@ -50,13 +78,15 @@ import os
 import sys
 import tempfile
 from pathlib import Path
-from typing import Any, Dict, Optional, Tuple, Union
+from typing import TYPE_CHECKING, Any, Dict, Optional, Tuple, Union
 
 from ansible.plugins.connection import ConnectionBase
 from ansible_collections.ansible.platform.plugins.plugin_utils.manager.process_manager import ProcessManager
 from ansible_collections.ansible.platform.plugins.plugin_utils.manager.rpc_client import ManagerRPCClient
-from ansible_collections.ansible.platform.plugins.plugin_utils.platform.config import GatewayConfig
-from ansible_collections.ansible.platform.plugins.plugin_utils.platform.direct_client import DirectHTTPClient
+
+if TYPE_CHECKING:
+    from ansible_collections.ansible.platform.plugins.plugin_utils.platform.config import GatewayConfig
+    from ansible_collections.ansible.platform.plugins.plugin_utils.platform.direct_client import DirectHTTPClient
 
 logger = logging.getLogger(__name__)
 
@@ -81,6 +111,45 @@ class Connection(ConnectionBase):
         super(Connection, self).__init__(*args, **kwargs)
         self._client = None
         self._facts_dict = None
+
+    def _option(self, name, default=None):
+        try:
+            value = self.get_option(name)
+        except Exception:
+            return default
+        return default if value is None else value
+
+    def _apply_tunnel_spec(self, gateway_config):
+        """
+        Record the SSH tunnel spec on the config for the manager to act on.
+
+        The listener is deliberately *not* started here: a persistent manager
+        outlives this connection, and the proxy address is fixed at spawn time,
+        so a port bound in the connection would be dead by the manager's next
+        request. The manager opens the tunnel itself and owns its lifetime.
+        """
+        if not self._option("tunnel", False):
+            return
+        from urllib.parse import urlsplit
+
+        parsed = urlsplit(gateway_config.base_url)
+        if not parsed.hostname:
+            raise ValueError("Cannot build a tunnel without a Gateway hostname")
+        ssh_host = self._option("tunnel_ssh_host", None) or parsed.hostname
+        ssh_args_opt = self._option("tunnel_ssh_args", "") or ""
+        if not isinstance(ssh_args_opt, str):
+            ssh_args_opt = str(ssh_args_opt)
+        # Stored verbatim: any list round-trip here would destroy the quoting
+        # the user wrote (e.g. -o "ProxyCommand=ssh -W %h:%p jump"), and the
+        # manager's own shlex.split needs the quotes intact to tokenise it.
+        gateway_config.tunnel_ssh_host = str(ssh_host)
+        gateway_config.tunnel_ssh_args = ssh_args_opt.strip() or None
+        logger.info(
+            "Platform tunnel requested: %s:%s via ssh %s",
+            parsed.hostname,
+            parsed.port or (443 if parsed.scheme == "https" else 80),
+            ssh_host,
+        )
 
     def _connect(self):
         """
@@ -120,6 +189,7 @@ class Connection(ConnectionBase):
             - client: DirectHTTPClient or ManagerRPCClient
             - facts_dict: Dict with facts to set (only for persistent mode), None otherwise
         """
+        self._apply_tunnel_spec(gateway_config)
         # DISPATCHER: Determine which client to use based on configuration
         # NOTE: This dispatcher is only reached if action plugin doesn't delegate to module
         # In direct mode, action plugin should delegate to regular module (which can use Request())
@@ -465,5 +535,5 @@ class Connection(ConnectionBase):
 
     def close(self):
         """Close connection - cleanup manager if needed."""
-        # Manager cleanup is handled by action plugin cleanup() method
-        pass
+        # Manager cleanup is handled by action plugin cleanup() method. The SSH
+        # tunnel is owned by the manager process, so nothing to close here.

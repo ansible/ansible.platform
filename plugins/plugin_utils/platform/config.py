@@ -52,6 +52,13 @@ class GatewayConfig:
     idle_timeout: float = 3600.0
     max_retries: Optional[int] = None
     retry_backoff_factor: Optional[int] = None
+    # Set by the connection plugin when Gateway traffic must be carried through
+    # an SSH tunnel.  These describe the *tunnel*, not a proxy: the manager
+    # process owns the local proxy and its lifetime, because it outlives the
+    # connection that requested it.  ``tunnel_ssh_host`` None means "connect
+    # directly, as before".
+    tunnel_ssh_host: Optional[str] = None
+    tunnel_ssh_args: Optional[str] = None
 
     def __post_init__(self):
         """Normalize the URL and validate optional retry settings."""

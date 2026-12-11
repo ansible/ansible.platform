@@ -24,6 +24,12 @@ logger = logging.getLogger(__name__)
 # Manager imports can take longer on cold or heavily loaded CI workers.
 DEFAULT_STARTUP_MAX_WAIT = 150  # 15 seconds in 0.1-second intervals
 
+# Manager-subprocess variables that carry an SSH tunnel specification.
+_TUNNEL_ENV_VARS = (
+    "ANSIBLE_PLATFORM_TUNNEL_SSH_HOST",
+    "ANSIBLE_PLATFORM_TUNNEL_SSH_ARGS",
+)
+
 
 @dataclass
 class ProcessConnectionInfo:
@@ -32,6 +38,23 @@ class ProcessConnectionInfo:
     socket_path: str
     authkey: bytes
     authkey_b64: str
+
+
+def _tunnel_args_fingerprint(args):
+    """Tokenise tunnel ssh args for the identity hash.
+
+    Falls back to the raw string when it cannot be split, so an unparseable
+    spec still hashes deterministically instead of exploding spawn.
+    """
+    import json as _json
+    import shlex as _shlex
+
+    if not args:
+        return ""
+    try:
+        return _json.dumps(_shlex.split(str(args)))
+    except ValueError:
+        return str(args)
 
 
 class ProcessManager:
@@ -127,7 +150,14 @@ class ProcessManager:
             f"{effective_ca_bundle}:"
             f"{1 if gateway_config.verify_ssl else 0}:"
             f"{gateway_config.max_retries!r}:"
-            f"{gateway_config.retry_backoff_factor!r}"
+            f"{gateway_config.retry_backoff_factor!r}:"
+            # A tunnel-enabled manager must never be reused by, or adopted from,
+            # a connection that expects a direct one: the proxy is fixed at spawn
+            # time and cannot be changed in a running process.
+            # The args are tokenised before hashing so equivalent specs with
+            # different spacing still match, without touching the stored string.
+            f"{env.get('ANSIBLE_PLATFORM_TUNNEL_SSH_HOST') or ''}:"
+            f"{_tunnel_args_fingerprint(env.get('ANSIBLE_PLATFORM_TUNNEL_SSH_ARGS'))}"
         )
         return hashlib.sha256(identity.encode("utf-8")).hexdigest()[:8]
 
@@ -342,6 +372,11 @@ class ProcessManager:
         2. Task/play ``environment:`` block (``task_env``)
         3. Inventory ``aap_ca_bundle`` / aliases when ``verify_ssl`` is enabled
         4. Deprecated ``SSL_CERT_FILE`` → ``REQUESTS_CA_BUNDLE`` shim
+
+        When the connection plugin enabled an SSH tunnel, the tunnel
+        specification is passed through so the manager process can open the
+        listener itself. No proxy address is forwarded, because a reused manager
+        would otherwise inherit a port whose listener had already closed.
         """
         env = os.environ.copy()
         shell_had_requests_ca = "REQUESTS_CA_BUNDLE" in os.environ
@@ -365,6 +400,24 @@ class ProcessManager:
                 "Please set REQUESTS_CA_BUNDLE directly in your environment block. "
                 "SSL_CERT_FILE support will be removed in a future release."
             )
+
+        # SSH tunnel (connection plugin). Only the *specification* crosses the
+        # process boundary, never a bound proxy: the manager owns the local
+        # listener so the proxy lives exactly as long as the manager, which
+        # outlives the connection that requested it. A port handed to a reused
+        # manager would point at a listener that no longer exists.
+        #
+        # Cleared unconditionally first so an inherited value from some parent
+        # run cannot silently enable (or redirect) a tunnel.
+        for name in _TUNNEL_ENV_VARS:
+            env.pop(name, None)
+        tunnel_ssh_host = getattr(gateway_config, "tunnel_ssh_host", None)
+        if tunnel_ssh_host:
+            env["ANSIBLE_PLATFORM_TUNNEL_SSH_HOST"] = str(tunnel_ssh_host)
+            tunnel_ssh_args = getattr(gateway_config, "tunnel_ssh_args", None)
+            if tunnel_ssh_args:
+                env["ANSIBLE_PLATFORM_TUNNEL_SSH_ARGS"] = str(tunnel_ssh_args)
+            logger.debug("Manager subprocess will open an SSH tunnel via %s", tunnel_ssh_host)
 
         return env
 
