@@ -321,6 +321,30 @@ class TestActionPreparation(unittest.TestCase):
                 self.assertFalse(result["exists"])
                 manager.execute.assert_called_once()
 
+    def test_routing_404_is_not_treated_as_resource_absence(self):
+        html_404 = type("APIError", (), {
+            "status_code": 404,
+            "details": {"status_code": 404, "response_body": "<html><body>404 Not Found</body></html>"},
+            "response": None,
+        })()
+        self.assertFalse(BaseResourceActionPlugin._is_resource_not_found(html_404))
+
+    def test_json_404_is_treated_as_resource_absence(self):
+        json_404 = type("APIError", (), {
+            "status_code": 404,
+            "details": {"status_code": 404, "response_body": '{"detail": "Not found."}'},
+            "response": None,
+        })()
+        self.assertTrue(BaseResourceActionPlugin._is_resource_not_found(json_404))
+
+    def test_404_without_body_is_treated_as_resource_absence(self):
+        bare_404 = type("APIError", (), {
+            "status_code": 404,
+            "details": {"status_code": 404},
+            "response": None,
+        })()
+        self.assertTrue(BaseResourceActionPlugin._is_resource_not_found(bare_404))
+
     def test_run_does_not_create_after_lookup_error(self):
         result, manager = self._run_present_with_find_error(ValueError("503 Service Unavailable"))
 
