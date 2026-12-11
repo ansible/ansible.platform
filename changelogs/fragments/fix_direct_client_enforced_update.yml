@@ -1,0 +1,3 @@
+---
+bugfixes:
+  - Align DirectHTTP client enforced-update behavior with persistent manager. Omitted ``organization`` and ``credential`` associations are now correctly cleared during enforced updates, and ``get_fields_to_null_for_update`` respects which fields the user actually provided.
