@@ -1080,5 +1080,34 @@ def test_user_exists_does_not_reconcile_platform_auditor():
     reconcile_auditor.assert_not_called()
 
 
+def test_user_auditor_alias_triggers_reconciliation():
+    """The 'auditor' alias for is_platform_auditor must trigger role reconciliation."""
+    action = _make_resource_action("user", {"username": "someone", "auditor": True})
+    manager = action._client
+    manager.execute.return_value = {"id": 7, "username": "someone", "changed": False}
+    with (
+        patch.object(ActionBase, "run", return_value={}),
+        patch.object(action, "_get_or_spawn_manager", return_value=(manager, None)),
+        patch.object(action, "_handle_platform_auditor") as reconcile_auditor,
+    ):
+        action.run()
+    reconcile_auditor.assert_called_once_with(unittest.mock.ANY, True)
+
+
+def test_role_user_assignment_resolves_digit_string_user_as_id():
+    """A digit-string user value should be treated as a user ID, not a username lookup."""
+    from ansible_collections.ansible.platform.plugins.plugin_utils.ansible_models.role_user_assignment import AnsibleRoleUserAssignment
+    from ansible_collections.ansible.platform.plugins.plugin_utils.api.gateway.v1.role_user_assignment import RoleUserAssignmentTransformMixin_v1
+
+    ansible_data = AnsibleRoleUserAssignment(role_definition="Organization Member", user="42", object_id=1)
+    manager = MagicMock()
+    manager.lookup_resource_id.return_value = 10
+    context = {"manager": manager, "operation": "create"}
+    api_data = RoleUserAssignmentTransformMixin_v1.from_ansible_data(ansible_data, context)
+    assert api_data.user == 42
+    user_lookups = [c for c in manager.lookup_resource_id.call_args_list if c.args[0] == "users"]
+    assert user_lookups == [], "digit-string user should resolve as ID without a username lookup"
+
+
 if __name__ == "__main__":
     unittest.main()

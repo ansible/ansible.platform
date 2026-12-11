@@ -1,0 +1,10 @@
+---
+bugfixes:
+  - >-
+    Fix ``user`` module ``auditor`` alias being silently ignored for Platform
+    Auditor role reconciliation. The action plugin now checks both the
+    canonical ``is_platform_auditor`` and the ``auditor`` alias.
+  - >-
+    Fix ``role_user_assignment`` treating a digit-string ``user`` value as a
+    username lookup instead of a user ID. YAML ``user: 42`` is now correctly
+    resolved as user ID 42.
