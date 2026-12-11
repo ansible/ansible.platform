@@ -1,0 +1,3 @@
+---
+bugfixes:
+  - settings - compare setting values as strings so integer and string forms of the same value (for example ``15`` vs ``"15"``) are treated as unchanged and CasC/settings runs stay idempotent (https://issues.redhat.com/browse/AAP-56524).
