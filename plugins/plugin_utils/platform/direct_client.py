@@ -970,12 +970,25 @@ class DirectHTTPClient(BaseAPIClient):
         # Get endpoint operations from mixin
         operations = self._create_update_endpoint_operations(mixin_class, ansible_data)
         update_op = operations.get("update")
+
+        # Snapshot which fields are None after the forward transform — these are
+        # fields the user did NOT explicitly provide.  We need this before the
+        # required-field merge so we can later distinguish "restored from server"
+        # fields from "user-supplied" fields when computing fields_to_null.
+        user_unset_fields = set()
+        if update_op:
+            for field in getattr(update_op, "fields", []) or []:
+                if getattr(api_data, field, None) is None:
+                    user_unset_fields.add(field)
+
+        # Restore only fields that the endpoint requires in every PATCH.
         missing_required_fields = []
         if update_op:
+            current_dict = current_data if isinstance(current_data, dict) else {}
             for field in update_op.required_fields:
-                current_value = current_data.get(field) if current_data else None
+                current_value = current_dict.get(field) if current_data else None
                 if current_data and hasattr(mixin_class, "get_update_value_from_current_data"):
-                    current_value = mixin_class.get_update_value_from_current_data(field, current_data)
+                    current_value = mixin_class.get_update_value_from_current_data(field, current_dict)
                 if getattr(api_data, field, None) is None:
                     if current_value is None:
                         missing_required_fields.append(field)
@@ -985,10 +998,25 @@ class DirectHTTPClient(BaseAPIClient):
             missing = ", ".join(sorted(missing_required_fields))
             raise ValueError("Cannot update resource: required update field(s) unavailable from task and current resource data: %s" % missing)
 
-        fields_to_null = set()
+        # Enforced updates must clear omitted organization and credential
+        # associations after the merge restores values from the current resource.
+        fields_to_null: set = set()
+        if context.include_nulls_for_update:
+            for field in ("organization", "credential"):
+                if field in user_unset_fields and hasattr(api_data, field):
+                    setattr(api_data, field, None)
+                    fields_to_null.add(field)
+
+        # After the merge, let the mixin declare which fields must be sent as
+        # null to clear server-side values that are incompatible with the new
+        # resource state (e.g. role/team when map_type changes to is_superuser).
+        # Only fields the user did NOT explicitly provide are eligible.
         if hasattr(mixin_class, "get_fields_to_null_for_update"):
             candidate_fields = mixin_class.get_fields_to_null_for_update(api_data, context)
-            fields_to_null = {field for field in candidate_fields if getattr(api_data, field, None) is None}
+            for field in candidate_fields:
+                if field in user_unset_fields:
+                    fields_to_null.add(field)
+                    setattr(api_data, field, None)
 
         # Pre-PATCH idempotency check: compare only the fields we'd update.
         # Timestamps (modified, created, url) change on every PATCH so they
