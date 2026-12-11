@@ -250,7 +250,6 @@ The `ansible.platform.user` module encapsulates all of this:
   ansible.platform.user:
     username: alice
     email: alice@example.com
-    organizations: [engineering, ops]
     state: present
 ```
 
@@ -298,29 +297,33 @@ The module aggregates multiple API calls to configure the cluster, its organizat
 Some entities require multiple API endpoints to fully configure. The transform mixin
 declares **secondary operations** that run after the primary CRUD operation.
 
-### User with Organization Assignment
+### Associating a User with a Role
 
-Creating a user and assigning them to organizations:
+The Gateway API has no endpoint for associating a user directly with an organization or
+auditor status — those are expressed as role assignments instead. Creating the user and
+granting it a role therefore isn't a declarative secondary `EndpointOperation` on the `user`
+resource; it's two independent resources, orchestrated at the playbook level:
 
+```yaml
+- name: Ensure user alice exists
+  ansible.platform.user:
+    username: alice
+    email: alice@example.com
+    state: present
+
+- name: Grant alice Organization Member on Engineering
+  ansible.platform.role_user_assignment:
+    role_definition: Organization Member
+    user: alice
+    object_ids: ["Engineering"]
 ```
-Primary:   POST /api/gateway/v1/users/          → creates the user, returns id
-Secondary: POST /api/gateway/v1/users/{id}/organizations/  → assigns org membership
-```
 
-The framework's `EndpointOperation` type supports declaring the dependency:
-
-```python
-EndpointOperation(
-    method="POST",
-    path="/api/gateway/v1/users/{id}/organizations/",
-    operation_type="secondary",
-    depends_on="create",
-    order=2,
-)
-```
-
-Secondary operations run in `order` sequence after the primary operation completes.
-Path parameters like `{id}` are substituted from the result of the primary operation.
+The framework's `EndpointOperation` type does support declaring a true secondary operation
+(one API call that depends on another completing first) for entities where the Gateway API
+itself exposes that relationship as a sub-endpoint of the primary resource — see
+`get_endpoint_operations()` in any `plugins/plugin_utils/api/*/v*/<resource>.py` transform
+mixin for the `path_params`/`order` fields that make this possible — but role assignment
+relationships are modeled as their own top-level resource, not a sub-endpoint of `user`.
 
 ### Organization with Feature Flags
 

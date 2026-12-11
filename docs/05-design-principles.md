@@ -44,15 +44,24 @@ break every playbook that uses the old name.
 the transform mixin absorbs the difference. The Ansible model stays the same.
 
 ```
-AnsibleUser.organizations = ["Red Hat"]          ← never changes
+AnsibleUser.email = "jdoe@example.com"          ← never changes
     ↓
-UserTransformMixin_v1: organizations → organization_ids: [1]   (v1 API)
-UserTransformMixin_v2: organizations → orgs: [1]               (v2 API — different field name)
+UserTransformMixin_v1: email → email            (v1 API)
+UserTransformMixin_v2: email → email_address    (v2 API — different field name)
 ```
 
 **Test**: If you need to rename a field in `AnsibleFoo`, you're approaching it wrong.
 Instead, create the new field, deprecate the old one (document as deprecated in DOCUMENTATION),
 and support both in the action plugin for two release cycles.
+
+**Exception — removing a field whose deprecation date has passed**: "Never remove" governs
+fields a playbook author might still be relying on. A field that has been publicly documented
+as `B(Deprecated)` with an announced removal date, where that date has already passed, is no
+longer covered by that expectation — the collection told users in advance it would go away, and
+they had the deprecation window to migrate. Deleting such a field from `AnsibleFoo` (not merely
+from the module's argspec) is the sanctioned way to close out a deprecation, not a violation of
+this principle. A rename is never acceptable under any circumstances; a deprecated-then-removed
+field is a different, permitted lifecycle.
 
 ---
 
