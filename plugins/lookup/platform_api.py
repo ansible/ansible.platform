@@ -273,13 +273,13 @@ class LookupModule(LookupBase):
                 service = _RESOURCE_SERVICES[resource]
                 if resource in _RESOURCE_API_ENDPOINTS:
                     api_name = _RESOURCE_API_ENDPOINTS[resource]
-                    endpoint = api_name + endpoint[len(resource):]
+                    endpoint = api_name + endpoint[len(resource) :]
             else:
                 for prefix in _SERVICE_PREFIXES:
                     if resource.startswith(prefix):
                         service = prefix.rstrip("_")
-                        stripped = resource[len(prefix):]
-                        endpoint = stripped + endpoint[len(resource):]
+                        stripped = resource[len(prefix) :]
+                        endpoint = stripped + endpoint[len(resource) :]
                         break
         query_params = self._to_plain(self.get_option("query_params")) or {}
         return_all = bool(self.get_option("return_all"))
