@@ -15,9 +15,17 @@ description:
   - Supports pagination (C(return_all)), filtering (C(query_params)), and returning full objects (C(return_objects)) or IDs (C(return_ids)).
   - Use for read-only lookups of users, teams, organizations, settings, and other resources managed by C(ansible.platform) modules.
   - Relative endpoints use the explicit O(service), then the registered service for the resource, then Gateway.
-  - Controller resources with registered defaults are C(instances), C(instance_groups), C(job_templates), and C(workflow_job_templates).
-  - Event-Driven Ansible resources with registered defaults are C(activations) and C(decision-environments).
+  - Controller resources with registered defaults include C(hosts), C(inventories), C(groups), C(credentials),
+    C(credential_types), C(credential_input_sources), C(execution_environments), C(instances), C(instance_groups),
+    C(inventory_sources), C(jobs), C(job_templates), C(labels), C(notification_templates), C(schedules),
+    C(workflow_job_template_nodes), and C(workflow_job_templates).
+  - Event-Driven Ansible resources with registered defaults include C(activations), C(decision_environments),
+    C(eda_credentials), and C(event_streams).
+  - Ambiguous resources such as C(projects) exist in both Controller and EDA. Use O(service) or a full API path.
   - Shared resources such as C(users) and C(organizations) default to Gateway. Use O(service) to select a different API.
+  - Endpoints prefixed with C(controller_) or C(eda_) are routed to the matching service with the prefix stripped.
+    For example, C(controller_projects) routes to C(/api/controller/v2/projects/) and C(eda_projects) routes to
+    C(/api/eda/v1/projects/).
   - Full API paths such as C(/api/eda/v1/organizations/) take precedence over O(service) and registered defaults.
   - The Automation Controller, Platform Gateway, Event-Driven Ansible, and Galaxy APIs can all be queried through the gateway.
 options:
@@ -150,13 +158,38 @@ from ansible.utils.display import Display  # noqa
 
 
 _RESOURCE_SERVICES = {
-    "activations": "eda",
-    "decision-environments": "eda",
+    # Controller — /api/controller/v2/<endpoint>/
+    "credential_input_sources": "controller",
+    "credential_types": "controller",
+    "credentials": "controller",
+    "execution_environments": "controller",
+    "groups": "controller",
+    "hosts": "controller",
     "instance_groups": "controller",
     "instances": "controller",
+    "inventories": "controller",
+    "inventory_sources": "controller",
+    "jobs": "controller",
     "job_templates": "controller",
+    "labels": "controller",
+    "notification_templates": "controller",
+    "schedules": "controller",
+    "workflow_job_template_nodes": "controller",
     "workflow_job_templates": "controller",
+    # EDA — /api/eda/v1/<endpoint>/
+    "activations": "eda",
+    "decision_environments": "eda",
+    "eda_credentials": "eda",
+    "event_streams": "eda",
 }
+
+_RESOURCE_API_ENDPOINTS = {
+    "decision_environments": "decision-environments",
+    "eda_credentials": "eda-credentials",
+    "event_streams": "event-streams",
+}
+
+_SERVICE_PREFIXES = ("controller_", "eda_")
 
 
 class LookupModule(LookupBase):
@@ -233,7 +266,21 @@ class LookupModule(LookupBase):
         service = "gateway"
         if not relative_path.startswith("api/"):
             resource = relative_path.partition("?")[0].partition("/")[0]
-            service = self._to_plain(self.get_option("service")) or _RESOURCE_SERVICES.get(resource, "gateway")
+            explicit_service = self._to_plain(self.get_option("service"))
+            if explicit_service:
+                service = explicit_service
+            elif resource in _RESOURCE_SERVICES:
+                service = _RESOURCE_SERVICES[resource]
+                if resource in _RESOURCE_API_ENDPOINTS:
+                    api_name = _RESOURCE_API_ENDPOINTS[resource]
+                    endpoint = api_name + endpoint[len(resource) :]
+            else:
+                for prefix in _SERVICE_PREFIXES:
+                    if resource.startswith(prefix):
+                        service = prefix.rstrip("_")
+                        stripped = resource[len(prefix) :]
+                        endpoint = stripped + endpoint[len(resource) :]
+                        break
         query_params = self._to_plain(self.get_option("query_params")) or {}
         return_all = bool(self.get_option("return_all"))
         max_objects = int(self.get_option("max_objects") or 1000)
