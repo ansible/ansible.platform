@@ -207,10 +207,42 @@ def api(monkeypatch):
 @pytest.mark.parametrize(
     ("endpoint", "service", "expected_path"),
     [
+        # Existing registered controller resources
         ("instances", None, "/api/controller/v7/instances/"),
         ("/instances/42", None, "/api/controller/v7/instances/42/"),
         ("instances?enabled=true", None, "/api/controller/v7/instances?enabled=true"),
-        ("decision-environments", None, "/api/eda/v1/decision-environments/"),
+        ("job_templates", None, "/api/controller/v7/job_templates/"),
+        ("instance_groups", None, "/api/controller/v7/instance_groups/"),
+        ("workflow_job_templates", None, "/api/controller/v7/workflow_job_templates/"),
+        # New registered controller resources
+        ("hosts", None, "/api/controller/v7/hosts/"),
+        ("inventories", None, "/api/controller/v7/inventories/"),
+        ("groups", None, "/api/controller/v7/groups/"),
+        ("credentials", None, "/api/controller/v7/credentials/"),
+        ("credential_types", None, "/api/controller/v7/credential_types/"),
+        ("credential_input_sources", None, "/api/controller/v7/credential_input_sources/"),
+        ("execution_environments", None, "/api/controller/v7/execution_environments/"),
+        ("inventory_sources", None, "/api/controller/v7/inventory_sources/"),
+        ("jobs", None, "/api/controller/v7/jobs/"),
+        ("labels", None, "/api/controller/v7/labels/"),
+        ("notification_templates", None, "/api/controller/v7/notification_templates/"),
+        ("schedules", None, "/api/controller/v7/schedules/"),
+        ("workflow_job_template_nodes", None, "/api/controller/v7/workflow_job_template_nodes/"),
+        # Existing registered EDA resources
+        ("activations", None, "/api/eda/v1/activations/"),
+        # New registered EDA resources (underscore names rewritten to hyphenated API paths)
+        ("decision_environments", None, "/api/eda/v1/decision-environments/"),
+        ("eda_credentials", None, "/api/eda/v1/eda-credentials/"),
+        ("event_streams", None, "/api/eda/v1/event-streams/"),
+        # Prefix stripping — controller_* and eda_*
+        ("controller_projects", None, "/api/controller/v7/projects/"),
+        ("eda_projects", None, "/api/eda/v1/projects/"),
+        ("controller_projects/42", None, "/api/controller/v7/projects/42/"),
+        # Explicit service overrides prefix stripping
+        ("controller_projects", "gateway", "/api/gateway/v1/controller_projects/"),
+        # Ambiguous resources default to gateway
+        ("projects", None, "/api/gateway/v1/projects/"),
+        # Explicit service, gateway defaults, full paths
         ("instances", "gateway", "/api/gateway/v1/instances/"),
         ("organizations", "eda", "/api/eda/v1/organizations/"),
         ("organizations", None, "/api/gateway/v1/organizations/"),

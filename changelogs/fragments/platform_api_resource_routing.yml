@@ -1,0 +1,4 @@
+---
+minor_changes:
+  - The ``platform_api`` lookup now registers all Controller and EDA API endpoints for automatic service routing, removing the need to pass ``service`` for most resources.
+  - The ``platform_api`` lookup strips ``controller_`` and ``eda_`` prefixes from endpoint terms and routes to the matching service, disambiguating shared resources such as ``projects``.
