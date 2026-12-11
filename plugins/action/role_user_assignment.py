@@ -36,8 +36,12 @@ class ActionModule(BaseResourceActionPlugin):
         validated = super()._validate_action_input()
         supplied = self._task.args
         portable_fields = ("object_name", "object_type")
-        if any(field in supplied and not str(supplied[field] or "").strip() for field in portable_fields):
-            raise AnsibleError("object_name and object_type must both be non-empty when supplied")
+        for field in portable_fields:
+            if field not in supplied:
+                continue
+            value = validated.validated_params.get(field)
+            if value is None or not str(value).strip():
+                raise AnsibleError("object_name and object_type must both be non-empty when supplied")
         return validated
 
     def run(self, tmp=None, task_vars=None):
