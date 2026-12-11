@@ -1,0 +1,8 @@
+---
+bugfixes:
+  - >-
+    Add ``clearable_string_fields`` to ``EndpointOperation`` so each resource
+    declares which string fields accept empty-string clears during updates.
+    Operations without the declaration preserve backward-compatible behavior.
+    Operations with an explicit set omit empty strings for undeclared fields,
+    preventing unintended data clearing on Gateway resources.

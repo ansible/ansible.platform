@@ -206,6 +206,7 @@ class WorkflowJobTemplateTransformMixin_v2(BaseTransformMixin):
                 path_params=["id"],
                 required_for="update",
                 order=1,
+                clearable_string_fields={"description", "scm_branch", "limit"},
             ),
             "delete": EndpointOperation(
                 path="/api/controller/v2/workflow_job_templates/{id}/",
