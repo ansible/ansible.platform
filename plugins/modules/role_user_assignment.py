@@ -149,6 +149,10 @@ role_user_assignment:
     API-managed fields (C(created), C(url)) and Ansible directives
     (C(state), C(object_ids)) are excluded so that C(result.role_user_assignment)
     represents only the resource data.
+
+    Flat top-level aliases for this resource are deprecated in collection
+    version 2026.12. Use the nested resource fields instead. Flat aliases
+    will be removed in the next major collection series.
   returned: when state is present or exists
   type: dict
   contains:

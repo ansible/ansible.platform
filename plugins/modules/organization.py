@@ -171,6 +171,10 @@ organization:
     API-managed fields (C(created), C(modified), C(url)) and Ansible directives
     (C(state), C(new_name)) are excluded so that C(result.organization) can be
     fed back as module parameters unchanged (idempotent round-trip).
+
+    Flat top-level aliases for this resource are deprecated in collection
+    version 2026.12. Use the nested resource fields instead. Flat aliases
+    will be removed in the next major collection series.
   returned: when state is present, exists, or enforced
   type: dict
   contains:

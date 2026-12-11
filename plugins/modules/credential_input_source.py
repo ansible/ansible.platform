@@ -97,6 +97,10 @@ changed:
 credential_input_source:
   description: >
     The credential input source resource as it exists after the operation.
+
+    Flat top-level aliases for this resource are deprecated in collection
+    version 2026.12. Use the nested resource fields instead. Flat aliases
+    will be removed in the next major collection series.
   returned: when state is present, exists, or enforced
   type: dict
   contains:

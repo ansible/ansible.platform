@@ -533,6 +533,34 @@ class TestEdaProjectAction(unittest.TestCase):
         self.assertNotIn("create", calls)
         self.assertNotIn("update", calls)
 
+    def test_check_mode_existing_project_flat_id_depends_on_whether_update_is_needed(self):
+        existing = {"id": 99, "name": "my-project", "description": "desc"}
+        for update_needed, expect_flat_id in ((False, True), (True, False)):
+            with self.subTest(update_needed=update_needed):
+                action = self._make_action(check_mode=True)
+                manager = self._make_manager(find_result=existing)
+                params = {
+                    "name": "my-project",
+                    "description": "desc",
+                    "state": "present",
+                    "sync": False,
+                    "wait": True,
+                    "update_revision_on_launch": False,
+                    "scm_update_cache_timeout": 0,
+                }
+                action._task.args = dict(params)
+                with patch.object(action, "_should_update", return_value=update_needed):
+                    result = self._run_action(action, manager, params)
+
+                expected_flat_id = {"id": 99} if expect_flat_id else {}
+                expected_result = {
+                    **expected_flat_id,
+                    "changed": update_needed,
+                    "failed": False,
+                    "eda_project": {"name": "my-project", "state": "present", "id": 99},
+                }
+                self.assertEqual(result, expected_result)
+
     def test_check_mode_absent_existing(self):
         """Check mode for absent with existing project."""
         action = self._make_action(check_mode=True)
@@ -554,7 +582,6 @@ class TestEdaProjectAction(unittest.TestCase):
             "changed": True,
             "failed": False,
             "eda_project": {"state": "absent", "id": 99},
-            "id": 99,
         }
         self.assertEqual(result, expected_result)
         calls = [c.kwargs["operation"] for c in manager.execute.call_args_list]

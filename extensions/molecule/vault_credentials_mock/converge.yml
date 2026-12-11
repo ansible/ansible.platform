@@ -80,16 +80,17 @@
       ansible.builtin.assert:
         that:
           - token_create_local is changed
-          - token_create_local.token is defined
-          - token_create_local.id is defined
+          - token_create_local.token is mapping
+          - token_create_local.token.token is defined
+          - token_create_local.token.id is defined
         fail_msg: "Token creation (local) should report changed and return token."
       vars:
         ansible_connection: local
 
     - name: Save token ID for cleanup
       ansible.builtin.set_fact:
-        token_id_local: "{{ token_create_local.id }}"
-        token_value_local: "{{ token_create_local.token }}"
+        token_id_local: "{{ token_create_local.token.id }}"
+        token_value_local: "{{ token_create_local.token.token }}"
 
     - name: Use token auth while vault-like creds exist in vars (regression test)
       ansible.platform.organization:

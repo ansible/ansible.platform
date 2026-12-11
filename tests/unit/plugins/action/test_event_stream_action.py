@@ -183,7 +183,8 @@ class TestEventStreamActionCRUD(unittest.TestCase):
 
         self.assertFalse(result["failed"])
         self.assertTrue(result["exists"])
-        self.assertEqual(result["id"], 100)
+        self.assertEqual(result["event_stream"]["id"], 100)
+        self.assertNotIn("id", result)
         self.assertEqual([call.kwargs["ansible_data"]["name"] for call in manager.execute.call_args_list], ["old"])
 
     def test_check_mode_present(self):
@@ -361,7 +362,7 @@ class TestEventStreamActionCRUD(unittest.TestCase):
         self.assertFalse(result["changed"])
         self.assertEqual([call.kwargs["operation"] for call in manager.execute.call_args_list], ["find"])
 
-    def test_credential_update_keeps_legacy_precedence_and_result_key(self):
+    def test_credential_update_keeps_legacy_precedence_and_nested_result_key(self):
         action = self._make_action()
         action._task.args = {"name": "s", "credential": "c", "credential_name": "9", "organization_name": "D"}
         manager = self._make_manager(find_result={"id": 100, "name": "s", "credential_name": "9", "organization_name": "D"})
@@ -372,7 +373,9 @@ class TestEventStreamActionCRUD(unittest.TestCase):
         update = manager.execute.call_args.kwargs
         self.assertEqual((update["operation"], update["ansible_data"]["credential_name"]), ("update", "c"))
         self.assertEqual(result["warnings"], ["Both option credential_name and its alias credential are set."])
-        self.assertEqual((result["changed"], result["credential_name"], result["event_stream"]["credential_name"]), (True, "c", "c"))
+        self.assertTrue(result["changed"])
+        self.assertEqual(result["event_stream"]["credential_name"], "c")
+        self.assertNotIn("credential_name", result)
 
     def test_credential_name_alias_reconciles_id_against_existing_name(self):
         action = self._make_action()

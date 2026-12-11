@@ -217,11 +217,9 @@ class ActionModule(BaseResourceActionPlugin):
                     "changed": all_changed,
                     "failed": False,
                     self.MODULE_NAME: clean,
-                    **clean,
+                    "assignments": [{k: v for k, v in a.items() if k not in _strip} for a in assignments],
                 }
             )
-            if len(assignments) > 1:
-                result["assignments"] = [{k: v for k, v in a.items() if k not in _strip} for a in assignments]
 
         except Exception as exc:
             self._display.vvv("Error in %s action plugin: %s" % (self.MODULE_NAME, exc))

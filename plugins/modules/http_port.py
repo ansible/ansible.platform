@@ -66,4 +66,38 @@ EXAMPLES = """
 ...
 """
 
+RETURN = """
+changed:
+  description: Whether the http port was created, updated, or deleted.
+  returned: always
+  type: bool
+
+http_port:
+  description: >
+    The http port resource as it exists after the operation.
+
+    Flat top-level aliases for this resource are deprecated in collection
+    version 2026.12. Use the nested resource fields instead. Flat aliases
+    will be removed in the next major collection series.
+  returned: when state is present, exists, or enforced
+  type: dict
+  contains:
+    id:
+      description: Numeric database ID of the http port.
+      type: int
+    name:
+      description: Name of the http port.
+      type: str
+    number:
+      description: The port number.
+      type: int
+    use_https:
+      description: Whether this port is secured with HTTPS.
+      type: bool
+    is_api_port:
+      description: Whether this port serves remote AAP APIs.
+      type: bool
+...
+"""
+
 # This module is doc-only; the action plugin runs all logic via the manager.

@@ -53,4 +53,41 @@ EXAMPLES = """
 ...
 """
 
+RETURN = """
+changed:
+  description: Whether the service key was updated or deleted.
+  returned: always
+  type: bool
+
+service_key:
+  description: >
+    The service key resource as it exists after the operation.
+
+    Flat top-level aliases for this resource are deprecated in collection
+    version 2026.12. Use the nested resource fields instead. Flat aliases
+    will be removed in the next major collection series.
+  returned: when state is present, exists, or enforced
+  type: dict
+  contains:
+    id:
+      description: Numeric database ID of the service key.
+      type: int
+    name:
+      description: Name of the service key.
+      type: str
+    is_active:
+      description: Whether the service key is active.
+      type: bool
+
+secret:
+  description: >-
+    The service key secret value, when present in the API response. Returned
+    flat only, with no round-trip-safe nested equivalent. This flat field is
+    deprecated in collection version 2026.12 and will be removed in the next
+    major collection series.
+  returned: when state is present, exists, or enforced, and the API response includes it
+  type: str
+...
+"""
+
 # This module is doc-only; the action plugin runs all logic via the manager.

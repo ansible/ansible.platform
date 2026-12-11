@@ -99,4 +99,53 @@ EXAMPLES = """
 ...
 """
 
+RETURN = """
+changed:
+  description: Whether the authenticator map was created, updated, or deleted.
+  returned: always
+  type: bool
+
+authenticator_map:
+  description: >
+    The authenticator map resource as it exists after the operation.
+
+    Flat top-level aliases for this resource are deprecated in collection
+    version 2026.12. Use the nested resource fields instead. Flat aliases
+    will be removed in the next major collection series.
+  returned: when state is present, exists, or enforced
+  type: dict
+  contains:
+    id:
+      description: Numeric database ID of the authenticator map.
+      type: int
+    name:
+      description: Name of the authenticator map.
+      type: str
+    authenticator:
+      description: Name or ID of the authenticator this map belongs to.
+      type: str
+    revoke:
+      description: Whether permission is revoked when a user does not meet this rule.
+      type: bool
+    map_type:
+      description: What the map rule works on (team, user flag, or an allow rule).
+      type: str
+    team:
+      description: Name of the team this rule works on.
+      type: str
+    organization:
+      description: Name of the organization this rule works on.
+      type: str
+    role:
+      description: Name of the RBAC role definition used for this map.
+      type: str
+    triggers:
+      description: Trigger information for this rule.
+      type: dict
+    order:
+      description: The order in which this rule is processed.
+      type: int
+...
+"""
+
 # This module is doc-only; the action plugin runs all logic via the manager.

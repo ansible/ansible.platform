@@ -24,6 +24,7 @@ import time
 import traceback
 from collections import ChainMap
 from dataclasses import asdict, fields
+from functools import lru_cache
 from pathlib import Path
 from typing import Any, Dict, NamedTuple, Optional, Tuple, Union
 
@@ -38,6 +39,14 @@ from ansible_collections.ansible.platform.plugins.plugin_utils.manager.rpc_clien
 from ansible_collections.ansible.platform.plugins.plugin_utils.platform.direct_client import DirectHTTPClient
 from ansible_collections.ansible.platform.plugins.plugin_utils.platform.exceptions import ResourceNotFoundError
 from ansible_collections.ansible.platform.plugins.plugin_utils.platform.idempotency import canonical_json_object
+from ansible_collections.ansible.platform.plugins.plugin_utils.platform.registry import APIVersionRegistry
+
+
+@lru_cache(maxsize=1)
+def _api_version_registry() -> APIVersionRegistry:
+    """Return the action-side registry used to identify a resource's API service."""
+    return APIVersionRegistry()
+
 
 # ---------------------------------------------------------------------------
 # Logging strategy for action plugins
@@ -252,6 +261,121 @@ class BaseResourceActionPlugin(ActionBase):
     # -----------------------------------------------------------------
     MODEL_CLASS = None  # type: Optional[type]
     LOOKUP_FIELD = "name"
+
+    # Modules whose earlier implementations returned flat resource results. These are
+    # intentionally module-specific: service membership alone does not prove a
+    # historical return contract (for example, feature_flag is a new Gateway
+    # resource, while Controller and EDA also contain action-only modules).
+    _FLAT_RESULT_COMPAT_MODULES = {
+        "gateway": frozenset(
+            {
+                "application",
+                "authenticator",
+                "authenticator_map",
+                "authenticator_user",
+                "ca_certificate",
+                "http_port",
+                "organization",
+                "role_definition",
+                "role_team_assignment",
+                "role_user_assignment",
+                "route",
+                "service",
+                "service_cluster",
+                "service_key",
+                "service_node",
+                "service_type",
+                "team",
+                "ui_plugin_route",
+                "user",
+            }
+        ),
+        "controller": frozenset(
+            {
+                "controller_credential",
+                "controller_credential_type",
+                "controller_project",
+                "credential_input_source",
+                "execution_environment",
+                "group",
+                "host",
+                "instance_group",
+                "instance",
+                "inventory",
+                "inventory_source",
+                "job_template",
+                "label",
+                "notification_template",
+                "schedule",
+                "workflow_job_template",
+                "workflow_job_template_node",
+            }
+        ),
+        "eda": frozenset(
+            {
+                "decision_environment",
+                "eda_credential",
+                "eda_credential_input_source",
+                "eda_credential_type",
+                "event_stream",
+            }
+        ),
+    }
+
+    # Custom Gateway assignment helpers used create_if_needed() rather than
+    # update_if_needed(); their check-mode update path did not add a flat ID.
+    _FLAT_RESULT_CHECK_MODE_UPDATE_MODULES = {
+        "gateway": _FLAT_RESULT_COMPAT_MODULES["gateway"] - {"authenticator_user", "role_team_assignment", "role_user_assignment"},
+        "controller": _FLAT_RESULT_COMPAT_MODULES["controller"],
+    }
+
+    # Only these earlier module implementations returned a flat resource ID
+    # from state: exists. Shared action-plugin support does not imply that the
+    # earlier result contract included a top-level ID.
+    _FLAT_RESULT_EXISTS_MODULES = {
+        "gateway": frozenset(
+            {
+                "application",
+                "authenticator",
+                "authenticator_map",
+                "authenticator_user",
+                "ca_certificate",
+                "http_port",
+                "organization",
+                "role_definition",
+                "route",
+                "service",
+                "service_cluster",
+                "service_key",
+                "service_node",
+                "service_type",
+                "team",
+                "ui_plugin_route",
+                "user",
+            }
+        ),
+        "controller": frozenset(
+            {
+                "controller_credential",
+                "controller_credential_type",
+                "controller_project",
+                "credential_input_source",
+                "execution_environment",
+                "group",
+                "host",
+                "instance_group",
+                "inventory",
+                "inventory_source",
+                "job_template",
+                "label",
+                "notification_template",
+                "schedule",
+                "workflow_job_template",
+                "workflow_job_template_node",
+            }
+        ),
+        "eda": frozenset({"eda_credential_input_source"}),
+    }
 
     # Shared constants used by the standard run() and concrete subclasses
     # Fields that are sent TO the API as operation directives but never returned
@@ -1357,6 +1481,72 @@ class BaseResourceActionPlugin(ActionBase):
 
         return False
 
+    def _flat_result_compat_fields(self, manager_result: dict, operation: str) -> dict:
+        """Return flat fields that the earlier module implementation exposed on this path.
+
+        The earlier Controller helper returned only ``id`` for existing,
+        unchanged, updated, and deleted resources; successful creates also
+        returned ``name``. The EDA helper returned ``id`` without ``name``.
+        The earlier Gateway helper also returned identity aliases and selected
+        metadata on create.
+        """
+        service = _api_version_registry().get_service_for_module(self.MODULE_NAME)
+        if self.MODULE_NAME not in self._FLAT_RESULT_COMPAT_MODULES.get(service, ()):
+            return {}
+        task_args = getattr(self._task, "args", {})
+        if isinstance(task_args, dict) and task_args.get("state") in {"enforced", "merged"}:
+            # These states had no earlier flat-result contract.
+            return {}
+
+        if operation == "find" and self.MODULE_NAME not in self._FLAT_RESULT_EXISTS_MODULES.get(service, ()):
+            return {}
+
+        # Gateway role_user_assignment used create_if_needed for present,
+        # which did not add result fields when the assignment already existed.
+        # (role_user_assignment also has no flat ID on find/exists at all --
+        # enforced above by its absence from _FLAT_RESULT_EXISTS_MODULES.)
+        if (
+            service == "gateway"
+            and self.MODULE_NAME in {"authenticator_user", "role_team_assignment", "role_user_assignment"}
+            and operation in {"update", "unchanged"}
+        ):
+            return {}
+
+        fields = {"id"}
+        if operation == "create":
+            if service in {"gateway", "controller"}:
+                fields.add("name")
+            if service == "gateway":
+                fields.update({"username", "identifier", "hostname"})
+            if self.MODULE_NAME in {"authenticator_user", "role_team_assignment", "role_user_assignment"}:
+                fields.add("summary_fields")
+
+        # Gateway resource helpers copied selected response fields into the
+        # flat result after present/create/update, while state: exists returned
+        # only the ID. These fields remain flat-only for round-trip safety.
+        if service == "gateway" and operation in {"create", "update", "unchanged"}:
+            fields.update(self._EXTRA_RETURN_FIELDS)
+
+        # The earlier EDA credential copy path returned only changed=True.
+        copy_from = task_args.get("copy_from") if isinstance(task_args, dict) else None
+        if service == "eda" and self.MODULE_NAME == "eda_credential" and operation in {"create", "update", "unchanged"} and copy_from:
+            return {}
+
+        # Controller's copy helper returned these fields instead of the
+        # ordinary create name. Only copy modules with a previously supported copy option
+        # can produce them, so include them only when the old helper emitted
+        # them in its result data.
+        if service == "controller" and operation == "create" and copy_from:
+            fields = {"id", "copied", "copy_checks"}
+
+        output = {key: manager_result[key] for key in fields if key in manager_result}
+        if operation == "create" and service in {"gateway", "controller"} and "name" in fields:
+            for identity_field in ("name", "username", "identifier", "hostname"):
+                if identity_field in manager_result:
+                    output["name"] = manager_result[identity_field]
+            output.setdefault("name", "unknown")
+        return output
+
     def _format_resource_output(self, manager_result: dict, argspec: dict) -> Tuple[dict, dict]:
         """Format manager output for nested and flat module results.
 
@@ -1466,15 +1656,14 @@ class BaseResourceActionPlugin(ActionBase):
                         raise
                     find_result, exists = {}, False
                 flat_fields, extra_flat = self._format_resource_output(find_result, argspec) if exists else ({}, {})
+                compat_flat = self._flat_result_compat_fields({**find_result, **flat_fields, **extra_flat}, "find") if exists else {}
                 result.update(
                     {
-                        **flat_fields,
-                        **extra_flat,
+                        **compat_flat,
                         "changed": False,
                         "failed": False,
                         "exists": exists,
                         self.MODULE_NAME: flat_fields,
-                        "id": flat_fields.get("id") if exists else None,
                     }
                 )
                 return result
@@ -1496,15 +1685,14 @@ class BaseResourceActionPlugin(ActionBase):
                         desired_update = {key: value for key, value in resource_data.items() if key not in omitted_defaults}
                         if not self._should_update(desired_update, find_result):
                             flat_fields, extra_flat = self._format_resource_output(find_result, argspec)
+                            compat_flat = self._flat_result_compat_fields({**find_result, **flat_fields, **extra_flat}, "unchanged")
                             # Nothing changed — return current state without touching API
                             result.update(
                                 {
-                                    **flat_fields,
-                                    **extra_flat,
+                                    **compat_flat,
                                     "changed": False,
                                     "failed": False,
                                     self.MODULE_NAME: flat_fields,
-                                    "id": find_result.get("id"),
                                 }
                             )
                             return result
@@ -1576,10 +1764,10 @@ class BaseResourceActionPlugin(ActionBase):
                     supplied_fields_changed = self._should_update(merged, find_result)
                     if not fields_to_clear and not needs_null_reset and not supplied_fields_changed:
                         flat_fields, extra_flat = self._format_resource_output(find_result, argspec)
+                        compat_flat = self._flat_result_compat_fields({**find_result, **flat_fields, **extra_flat}, "update")
                         result.update(
                             {
-                                **flat_fields,
-                                **extra_flat,
+                                **compat_flat,
                                 "changed": False,
                                 "failed": False,
                                 self.MODULE_NAME: flat_fields,
@@ -1622,7 +1810,6 @@ class BaseResourceActionPlugin(ActionBase):
                             "changed": bool(resource_id),
                             "failed": False,
                             self.MODULE_NAME: resource_output,
-                            **({"id": resource_id} if resource_id is not None else {}),
                         }
                     )
                 else:
@@ -1636,6 +1823,11 @@ class BaseResourceActionPlugin(ActionBase):
                             },
                         }
                     )
+                    service = _api_version_registry().get_service_for_module(self.MODULE_NAME)
+                    if operation == "update" and self.MODULE_NAME in self._FLAT_RESULT_CHECK_MODE_UPDATE_MODULES.get(service, ()):
+                        resource_id = getattr(resource, "id", None)
+                        if resource_id is not None:
+                            result["id"] = resource_id
                 return result
 
             # ---- execute ---------------------------------------------------
@@ -1672,6 +1864,7 @@ class BaseResourceActionPlugin(ActionBase):
 
             # ---- build clean result ----------------------------------------
             validated_output, extra_flat = self._format_resource_output(manager_result, argspec)
+            compat_flat = self._flat_result_compat_fields({**manager_result, **validated_output, **extra_flat}, operation)
 
             result.update(
                 {
@@ -1682,10 +1875,7 @@ class BaseResourceActionPlugin(ActionBase):
                     # Use result.<module_name>.<field> in new playbooks.
                     # ----------------------------------------------------------------
                     self.MODULE_NAME: validated_output,
-                    # Flat top-level keys kept for backward compatibility with
-                    # playbooks written against <=2.6.
-                    **validated_output,
-                    **extra_flat,
+                    **compat_flat,
                 }
             )
 

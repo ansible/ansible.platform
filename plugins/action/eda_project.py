@@ -274,7 +274,6 @@ class ActionModule(BaseResourceActionPlugin):
                             "changed": True,
                             "failed": False,
                             self.MODULE_NAME: {"state": "absent", "id": existing["id"]},
-                            "id": existing["id"],
                         }
                     )
                     return result
@@ -336,7 +335,8 @@ class ActionModule(BaseResourceActionPlugin):
 
             if self._task.check_mode:
                 comparison_data = self._comparison_data(resource_data, found_by_new_name, new_name)
-                changed = not existing or self._should_update(comparison_data, existing) or sync_enabled
+                resource_needs_update = bool(existing and self._should_update(comparison_data, existing))
+                changed = not existing or resource_needs_update or sync_enabled
                 result.update(
                     {
                         "changed": changed,
@@ -344,6 +344,8 @@ class ActionModule(BaseResourceActionPlugin):
                         self.MODULE_NAME: {"name": new_name or name, "state": "present", **({"id": existing["id"]} if existing else {})},
                     }
                 )
+                if existing and not resource_needs_update:
+                    result["id"] = existing["id"]
                 return result
 
             if existing:
