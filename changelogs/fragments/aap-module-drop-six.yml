@@ -1,0 +1,7 @@
+---
+bugfixes:
+  - >-
+    module_utils - import ``CookieJar``, ``HTTPError``, ``quote``, ``urlencode`` and ``urlparse`` from the Python standard library instead of
+    ``ansible.module_utils.six``, and compare against ``str`` rather than ``six.string_types``. ansible-core deprecated ``ansible.module_utils.six``
+    and removes it in 2.24, and every module built on ``AAPModule`` was returning an extra deprecation entry because of the import.
+...
