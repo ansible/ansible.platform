@@ -773,8 +773,11 @@ with `diff` limited to changed keys. In check mode, `settings` remains server st
 
 Settings mutation plans supply API data restricted to changed fields. The shared
 executor runs the existing PUT/PATCH transport path; action plugins format results
-and redact sensitive values in Ansible output. The SDK returns values to its caller.
-A server value of `$encrypted$` is a placeholder, so a supplied plaintext replacement
+and redact sensitive values in Ansible output. The Gateway settings action marks its
+input `no_log`, redacts `settings`, `old_values`, and `new_values`, and omits raw
+exception messages and tracebacks from its error output. Documented non-secret Gateway
+settings remain visible. The SDK returns values to its caller without redaction. A
+server value of `$encrypted$` is a placeholder, so a supplied plaintext replacement
 is sent again because equality cannot be established.
 
 These settings fixes are tracked separately in

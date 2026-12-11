@@ -609,13 +609,22 @@ class PlatformService(BaseAPIClient):
             return result
 
         except ResourceNotFoundError as e:
-            logger.debug("Operation %s on %s: %s", operation, module_name, e)
+            error_detail = type(e).__name__ if module_name == "settings" else e
+            logger.debug("Operation %s on %s: %s", operation, module_name, error_detail)
             raise
         except ValueError as e:
-            logger.error("Operation %s on %s failed: %s", operation, module_name, e)
+            error_detail = type(e).__name__ if module_name == "settings" else e
+            logger.error("Operation %s on %s failed: %s", operation, module_name, error_detail)
             raise
         except Exception as e:
-            logger.error("Operation %s on %s failed: %s", operation, module_name, e, exc_info=True)
+            error_detail = type(e).__name__ if module_name == "settings" else e
+            logger.error(
+                "Operation %s on %s failed: %s",
+                operation,
+                module_name,
+                error_detail,
+                exc_info=module_name != "settings",
+            )
             raise
 
     def _create_resource(self, ansible_data: Any, mixin_class: type, context: TransformContext) -> dict:
@@ -974,7 +983,8 @@ class PlatformService(BaseAPIClient):
                 api_data = mixin_class.from_ansible_data(ansible_data, context)
                 payload = {f: getattr(api_data, f) for f in (get_op.fields or []) if getattr(api_data, f, None) is not None}
                 kwargs["json"] = payload
-            response = self._make_request(method, url, operation="find", resource=mixin_class.__name__, **kwargs)
+            resource = "settings" if self._is_gateway_settings_endpoint(context, get_op.path) else mixin_class.__name__
+            response = self._make_request(method, url, operation="find", resource=resource, **kwargs)
             api_result = response.json()
             # Singleton result transforms may depend on original request inputs,
             # such as client-side filters that are never sent to the API.
@@ -1138,6 +1148,14 @@ class PlatformService(BaseAPIClient):
                     self._invalidate_resource_lookup_cache(context.service, endpoint_op.path)
 
             except Exception as e:
+                if self._is_gateway_settings_endpoint(context, endpoint_op.path):
+                    logger.error("Gateway settings API call failed: %s", type(e).__name__)
+                    response = getattr(e, "response", None)
+                    details = getattr(e, "details", None) or {}
+                    status_code = getattr(e, "status_code", None) or getattr(response, "status_code", None) or details.get("status_code")
+                    if status_code is not None:
+                        logger.error("Gateway settings response status: %s", status_code)
+                    raise
                 logger.error("API call failed: %s", e)
                 response = getattr(e, "response", None)
                 details = getattr(e, "details", None) or {}
