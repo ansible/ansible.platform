@@ -61,13 +61,13 @@ class ActionModule(BaseResourceActionPlugin):
                 elif existing_token and isinstance(existing_token, dict):
                     token_id = existing_token.get("id")
 
-                if token_id is None:
+                if not token_id:
                     result.update(
                         {
                             "changed": False,
-                            "failed": False,
+                            "failed": True,
                             self.MODULE_NAME: {"state": "absent"},
-                            "msg": "No token id provided for deletion.",
+                            "msg": "No token id provided for deletion. Supply existing_token_id or existing_token with an 'id' key.",
                         }
                     )
                     return result
