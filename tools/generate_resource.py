@@ -774,8 +774,7 @@ class ActionModule(BaseResourceActionPlugin):
                     }})
                     return result
 
-            {enforced_operation_block}
-            ansible_data = asdict(resource)
+{enforced_operation_block}            ansible_data = asdict(resource)
 {enforced_flag_block}
             # --- check mode --------------------------------------------------
             if self._task.check_mode and operation in ("create", "update", "delete"):
