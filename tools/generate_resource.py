@@ -633,7 +633,25 @@ def gen_action(res: ResourceSpec) -> str:
     enforced_operation_block = ""
     enforced_flag_block = ""
     if res.service_label == "gateway":
-        enforced_operation_block = '            if operation == "enforced":\n                operation = "update"\n'
+        enforced_operation_block = f'''            if operation == "enforced" and not resource.id:
+                try:
+                    find_result = manager.execute(
+                        operation="find",
+                        module_name=self.MODULE_NAME,
+                        ansible_data={{"{res.lookup_field}": getattr(resource, "{res.lookup_field}")}},
+                    )
+                    if find_result and find_result.get("id"):
+                        resource.id = find_result.get("id")
+                    else:
+                        operation = "create"
+                except Exception as exc:
+                    if not self._is_resource_not_found(exc):
+                        raise
+                    operation = "create"
+
+            if operation == "enforced":
+                operation = "update"
+'''
         enforced_flag_block = '            if operation == "update" and state == "enforced":\n                ansible_data["_platform_enforced"] = True\n'
 
     return f'''\
