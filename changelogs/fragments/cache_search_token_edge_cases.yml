@@ -1,0 +1,7 @@
+---
+bugfixes:
+  - >-
+    token - Deleting a token with an empty or null identifier now
+    fails instead of silently reporting a successful no-op
+    (https://issues.redhat.com/browse/AAP-105667).
+...
