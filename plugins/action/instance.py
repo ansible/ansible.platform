@@ -51,10 +51,6 @@ class ActionModule(BaseResourceActionPlugin):
         if not instance_id or peers is None:
             return result
 
-        if check_mode:
-            result["changed"] = True
-            return result
-
         try:
             manager = self._client
             peers_ids = self._resolve_peers(manager, peers)
@@ -67,11 +63,12 @@ class ActionModule(BaseResourceActionPlugin):
             current_peers = find_result.get("peers", []) if find_result else []
 
             if sorted(peers_ids) != sorted(current_peers):
-                manager.execute(
-                    operation="update",
-                    module_name=self.MODULE_NAME,
-                    ansible_data={"id": instance_id, "hostname": result.get("hostname", ""), "peers": peers_ids},
-                )
+                if not check_mode:
+                    manager.execute(
+                        operation="update",
+                        module_name=self.MODULE_NAME,
+                        ansible_data={"id": instance_id, "hostname": result.get("hostname", ""), "peers": peers_ids},
+                    )
                 result["changed"] = True
         except Exception as exc:
             result["failed"] = True
