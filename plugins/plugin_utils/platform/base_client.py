@@ -138,9 +138,10 @@ class BaseAPIClient(ABC):
                 cache.pop(key, None)
 
         # Organization helpers use aliases in addition to normal lookup keys.
-        if service == "gateway" and endpoint == "organizations":
+        if endpoint == "organizations":
+            prefix = "org_name:%s:" % service
             for key in tuple(cache):
-                if key.startswith(("org_name:", "org_id:")):
+                if key.startswith(prefix):
                     cache.pop(key, None)
 
     def _normalize_resource_lookup(
