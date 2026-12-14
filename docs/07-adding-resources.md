@@ -469,6 +469,9 @@ options:
 
 Reference the fragment:
 
+Use `ansible.platform.state` only when the module has an explicit, tested
+enforced-state capability. Otherwise use `ansible.platform.state_crud`.
+
 ```python
 DOCUMENTATION = r"""
 ---
@@ -840,7 +843,7 @@ fields_to_null = mixin_class.get_fields_to_null_for_update(ansible_instance, exi
 api_data.update(fields_to_null)
 ```
 
-### Pattern 8: Gateway `state: enforced` vs `state: present` — Defaults reset behavior
+### Pattern 8: Supported Gateway `state: enforced` vs `state: present` — Defaults reset behavior
 
 **`state: present`** (default): Only specified fields are updated. Unspecified optional fields are left as-is.
 
@@ -853,22 +856,22 @@ api_data.update(fields_to_null)
   # If `saml_auto_create_users` already exists with value true, it stays true.
 ```
 
-**Gateway `state: enforced`**: Unspecified optional fields are reset to supported API defaults. Use this when you want a clean, predictable state.
+**Supported Gateway `state: enforced`**: Unspecified optional fields are reset to supported API defaults. Use this only for modules that explicitly implement and document the capability.
 
 ```yaml
-- ansible.platform.authenticator_map:
-    name: my-map
-    map_type: saml
-    saml_url: https://idp.example.com
+- ansible.platform.team:
+    name: my-team
+    organization: Default
+    description: Managed by the platform baseline
     state: enforced
-  # Any other fields (e.g. saml_auto_create_users) are reset to defaults
-  # if not explicitly specified.
+  # Supported omitted fields, such as description, are reset according to
+  # the module's enforced contract.
 ```
 
 **Implementation in action plugin**:
 
 ```python
-if state == "enforced":  # Gateway modules only
+if state == "enforced":  # supported Gateway modules only
     # Fill in defaults for fields not specified by user
     api_data = manager.apply_defaults(self.MODULE_NAME, api_data)
 else:  # present
@@ -876,8 +879,10 @@ else:  # present
     api_data = {k: v for k, v in api_data.items() if v is not None}
 ```
 
-Controller and EDA modules do not accept `state: enforced`; use explicit reset
-values with `state: present` for those services.
+Only `feature_flag`, `organization`, `role_definition`, `team`, and `user`
+currently advertise this state. Other Gateway, Controller, and EDA modules do
+not advertise `enforced`; they retain their own documented state choices and
+require explicit reset values with `state: present` where applicable.
 
 ---
 

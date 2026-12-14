@@ -14,9 +14,9 @@ class ModuleDocFragment(object):
 options:
     state:
       description:
-        - Desired state of the Gateway resource.
+        - Desired state of a Gateway resource with an explicit enforced-state capability.
         - On update, C(present) preserves omitted options.
-        - C(enforced) applies the defaults and reset rules supported by the Gateway resource.
+        - C(enforced) applies the defaults and reset rules supported by the resource.
       choices: ["present", "absent", "exists", "enforced"]
       default: "present"
       type: str

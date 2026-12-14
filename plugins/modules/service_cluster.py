@@ -101,7 +101,7 @@ options:
       description: The percentage of failed hosts when the proxy will panic and start routing traffic to all nodes. Set to 0 to disable this.
 
 extends_documentation_fragment:
-- ansible.platform.state
+- ansible.platform.state_crud
 - ansible.platform.auth
 """
 

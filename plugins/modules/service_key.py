@@ -16,7 +16,7 @@ short_description: Edit an existing gateway service key.
 description:
     - Edit an existing automation platform gateway service key.
     - Gateway no longer supports creating service keys through its API.
-    - If C(present) or C(enforced) is used with a missing key, the module attempts to create it and Gateway returns an error.
+    - If C(present) is used with a missing key, the module attempts to create it and Gateway returns an error.
     - Deprecated creation parameters are ignored when editing an existing key.
 options:
     name:
@@ -58,7 +58,7 @@ options:
       - If true, any other secret keys for this service become inactive.
       - Deprecated. This parameter is ignored and will be removed in ansible.platform 4.0.0.
 extends_documentation_fragment:
-- ansible.platform.state
+- ansible.platform.state_crud
 - ansible.platform.auth
 """
 

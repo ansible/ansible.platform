@@ -776,7 +776,33 @@ def _make_resource_action(module, args=None, check_mode=False):
 
 @pytest.mark.parametrize(
     "module",
-    ["controller_project", "decision_environment", "event_stream", "eda_credential_input_source"],
+    [
+        "controller_credential",
+        "controller_credential_type",
+        "controller_project",
+        "credential_input_source",
+        "decision_environment",
+        "eda_controller_token",
+        "eda_credential",
+        "eda_credential_input_source",
+        "eda_credential_type",
+        "eda_project",
+        "event_stream",
+        "execution_environment",
+        "group",
+        "host",
+        "instance",
+        "instance_group",
+        "inventory",
+        "inventory_source",
+        "job_template",
+        "notification_template",
+        "rulebook_activation",
+        "rulebook_activation_copy",
+        "schedule",
+        "workflow_job_template",
+        "workflow_job_template_node",
+    ],
 )
 def test_controller_and_eda_modules_do_not_advertise_enforced_state(module):
     source = (Path("plugins/modules") / f"{module}.py").read_text()

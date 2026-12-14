@@ -54,6 +54,11 @@ _SCALAR_TYPE_MAP = {
 # authoritative source; this set only provides defaults for fields that lack it.
 _READ_ONLY_NAMES = {"id", "created", "modified", "created_by", "modified_by", "related", "summary_fields"}
 
+# ``state: enforced`` is not a generic Gateway capability.  Keep this list
+# explicit so a newly generated Gateway resource defaults to CRUD-only docs
+# until its action plugin and transform implement the enforced contract.
+SUPPORTED_ENFORCED_GATEWAY_RESOURCES = frozenset({"feature_flag", "organization", "role_definition", "team", "user"})
+
 
 def resolve_ref(spec: Dict[str, Any], schema: Dict[str, Any]) -> Dict[str, Any]:
     """Follow a $ref to components/schemas."""
@@ -258,6 +263,8 @@ class ResourceSpec:
         else:
             self.name = raw_name
 
+        self.supports_enforced = self.service_label == "gateway" and self.name in SUPPORTED_ENFORCED_GATEWAY_RESOURCES
+
         # Proper Python class prefix (e.g. "ServiceCluster")
         self.class_prefix = "".join(w.capitalize() for w in self.name.split("_"))
 
@@ -311,6 +318,7 @@ class ResourceSpec:
         lines = [
             f"Resource: {self.name} (tag={self.tag})",
             f"  service     : {self.service_label}",
+            f"  enforced    : {self.supports_enforced}",
             f"  api_version : v{self.api_version}",
             f"  list_path   : {self.list_path}",
             f"  detail_path : {self.detail_path}",
@@ -565,20 +573,6 @@ def gen_module(res: ResourceSpec) -> str:
       type: {ansible_type}
       description: {desc}""")
 
-    state_description = [
-        "        - Desired state of the resource.",
-        "        - C(present) ensures the resource exists.",
-        "        - C(absent) removes the resource.",
-        "        - C(exists) returns exists=True/False without making changes.",
-    ]
-    state_choices = "[present, absent, exists]"
-    if res.service_label == "gateway":
-        state_description.append("        - C(enforced) applies supported Gateway defaults and reset rules.")
-        state_choices = "[present, absent, exists, enforced]"
-    opt_lines.append(
-        "    state:\n      description:\n" + "\n".join(state_description) + f"\n      type: str\n      default: present\n      choices: {state_choices}"
-    )
-
     opts_block = "\n".join(opt_lines)
     return f'''\
 #!/usr/bin/python
@@ -603,6 +597,7 @@ options:
 {opts_block}
 
 extends_documentation_fragment:
+  - ansible.platform.{"state" if res.supports_enforced else "state_crud"}
   - ansible.platform.auth
 """
 
@@ -632,7 +627,7 @@ def gen_action(res: ResourceSpec) -> str:
 
     enforced_operation_block = ""
     enforced_flag_block = ""
-    if res.service_label == "gateway":
+    if res.supports_enforced:
         enforced_operation_block = f'''            if operation == "enforced" and not resource.id:
                 try:
                     find_result = manager.execute(

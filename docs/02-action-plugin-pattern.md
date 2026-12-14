@@ -154,12 +154,18 @@ id: <integer ID if exists>
 The authenticator user and role assignment modules can report a missing
 selection as a failure. These checks are read-only.
 
-### `state: enforced` (Gateway modules only)
+### `state: enforced` (explicitly supported Gateway modules only)
 
-For Gateway resource modules, ensure the resource exists and apply its supported
-reset rules to omitted options on update. The reset values come from the module defaults and the
+For the Gateway resource modules that explicitly document this state, ensure the
+resource exists and apply its supported reset rules to omitted options on update.
+The reset values come from the module defaults and the
 resource-specific API transform. For example, omitting the description of an
 existing team clears that field.
+
+The currently configured modules are `feature_flag`, `organization`,
+`role_definition`, `team`, and `user`. Other Gateway modules intentionally
+expose only `present`, `absent`, and `exists` until they implement and test
+resource-specific enforced reset behavior.
 
 ```yaml
 - name: Clear the description of the existing Operations team
@@ -204,7 +210,8 @@ Map every **configurable entity** to a module. The module owns the entity's full
 
 - **One module per logical thing** — user, organization, service_cluster, HTTP port
 - **Parameters use human-readable, Ansible-idiomatic names** — snake_case, normalized terminology
-- **Full state semantics** — `present`, `absent`, `exists`, `enforced`
+- **CRUD state semantics** — `present`, `absent`, `exists`; `enforced` is limited
+  to explicitly supported Gateway modules
 - **Module aggregates whatever API calls are needed internally** — one task, many endpoints
 - **Convergence built in** — compare desired vs actual, only act on differences
 - **Idempotency is the module's responsibility** — `changed: true` only when something actually changed
@@ -561,8 +568,8 @@ and mixin selection are transparent to the action plugin.
 
 ## SECTION 7: Compliance Enforcement
 
-Use `state: enforced` to apply a baseline to a Gateway resource module that supports
-the state. Each task affects the resource selected by its lookup fields.
+Use `state: enforced` only with a Gateway resource module that explicitly
+supports the state. Each task affects the resource selected by its lookup fields.
 
 ```yaml
 - name: Check whether the Operations team needs a description reset
@@ -599,8 +606,8 @@ Run compliance enforcement on a schedule to detect and fix drift:
           Details: {{ compliance_result.diff }}
 ```
 
-This is the defining use case for `state: enforced` — automatic detection and correction
-of security configuration drift.
+This is the defining use case for `state: enforced` on the supported modules —
+automatic detection and correction of security configuration drift.
 
 ---
 
@@ -610,8 +617,8 @@ of security configuration drift.
 |--------|-----------------|----------------------------------|
 | **Module count** | ~200 (1 per endpoint) | 22 (1 per entity) |
 | **Tasks to configure user with orgs** | 2–3 | 1 |
-| **Gateway compliance enforcement** | Not possible | Built-in (`state: enforced`) |
-| **Gateway compliance audits** | Manual scripting | Native (check_mode + enforced) |
+| **Supported Gateway compliance enforcement** | Not possible | Built-in (`state: enforced`) |
+| **Supported Gateway compliance audits** | Manual scripting | Native (check_mode + enforced) |
 | **API rate limit risk** | High | Low (only calls API when diff detected) |
 | **User must know API structure** | Yes | No |
 | **Playbook readability** | Low | High |
