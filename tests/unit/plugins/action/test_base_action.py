@@ -877,6 +877,62 @@ class TestRoleUserAssignmentExistsMiss(unittest.TestCase):
                 self.assertEqual(result, expected)
 
 
+class TestRoleTeamAssignmentExists(unittest.TestCase):
+    def _run_exists(self, find_result):
+        action = RoleTeamAssignmentAction.__new__(RoleTeamAssignmentAction)
+        action._task = MagicMock()
+        action._task.args = {
+            "role_definition": "5",
+            "team": "7",
+            "assignment_objects": [{"object_id": 202}],
+            "state": "exists",
+        }
+        action._display = MagicMock()
+        action._display.verbosity = 0
+        manager = MagicMock()
+        manager.execute.return_value = find_result
+        validated_params = {
+            "role_definition": "5",
+            "team": "7",
+            "assignment_objects": [{"object_id": 202}],
+            "state": "exists",
+        }
+
+        with patch.object(ActionBase, "run", return_value={}):
+            with patch.object(action, "_validate_action_input", return_value=SimpleNamespace(validated_params=validated_params)):
+                with patch.object(action, "_get_or_spawn_manager", return_value=(manager, None)):
+                    result = action.run(task_vars={})
+
+        return result, manager
+
+    def test_hit_reports_exists_without_change(self):
+        result, manager = self._run_exists({"id": 11, "role_definition": "5", "team": "7", "object_id": "202"})
+
+        self.assertFalse(result["failed"])
+        self.assertFalse(result["changed"])
+        self.assertTrue(result["exists"])
+        self.assertEqual(result["role_team_assignment"]["id"], 11)
+        self.assertEqual(result["role_team_assignment"]["object_id"], "202")
+        manager.execute.assert_called_once_with(
+            operation="find",
+            module_name="role_team_assignment",
+            ansible_data={"role_definition": "5", "team": "7", "object_id": "202"},
+        )
+
+    def test_miss_reports_not_exists_without_failure(self):
+        result, manager = self._run_exists({})
+
+        self.assertFalse(result["failed"])
+        self.assertFalse(result["changed"])
+        self.assertFalse(result["exists"])
+        self.assertEqual(result["role_team_assignment"], {})
+        manager.execute.assert_called_once_with(
+            operation="find",
+            module_name="role_team_assignment",
+            ansible_data={"role_definition": "5", "team": "7", "object_id": "202"},
+        )
+
+
 class TestAuthenticatorUserLookup(unittest.TestCase):
     """Tests for authenticator-user lookup resolution."""
 
