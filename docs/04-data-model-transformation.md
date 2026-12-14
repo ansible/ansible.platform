@@ -1128,10 +1128,14 @@ re-investigation.
 
 ### API Version Detection
 
-`DirectHTTPClient._detect_api_version()` pings `/api/gateway/v1/ping/` and reads the
-`X-API-Version` header. The fallback is `"1"` — the collection never assumes a newer
-version exists. When Gateway ships API v2, the detection logic must be updated to try
-v2 paths. This is a known future trigger, not a current bug.
+`DirectHTTPClient._detect_api_version()` first pings `/api/gateway/v1/ping/` and reads
+the `X-API-Version` header. If that tier fails, it probes `/api/gateway/` and checks
+the header or `current_version` response field. If every detection tier fails, the
+method raises `RuntimeError`; callers may use an uncached `"1"` fallback only when
+version `"1"` is present in the collection's supported Gateway versions. The
+collection never assumes a newer version exists. When Gateway ships API v2, the
+detection logic must be updated to try v2 paths. This is a known future trigger,
+not a current bug.
 
 ### Shared RPC Interfaces
 
@@ -1142,8 +1146,10 @@ minor releases without deprecation.
 
 ### Same-Name Rename
 
-When `new_name` equals the current resource name, `_should_update()` returns `False` and
-no PATCH is sent. This is intentional: renaming a resource to its own name is a no-op.
+When `new_name` equals the current resource name, that name comparison alone does not
+trigger an update, so no PATCH is sent. This is intentional: renaming a resource to
+its own name is a no-op. If another requested writable field differs,
+`_should_update()` still returns `True` and the update sends a PATCH.
 
 ---
 
