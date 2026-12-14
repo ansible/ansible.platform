@@ -32,7 +32,10 @@
 - name: "Assert exact object was assigned — {{ res_type }}"
   ansible.builtin.assert:
     that: "_rta_assign.role_team_assignment.object_id | string == expected_object_id | string"
-    fail_msg: "{{ res_type }} assignment selected object {{ _rta_assign.role_team_assignment.object_id | default('unknown') }}, expected {{ expected_object_id }}."
+    fail_msg: >-
+      {{ res_type }} assignment selected object
+      {{ _rta_assign.role_team_assignment.object_id | default('unknown') }},
+      expected {{ expected_object_id }}.
   when: res_ok | bool and _rta_assign is defined and expected_object_id is defined
 
 - name: "Idempotency re-run — {{ res_type }}"
