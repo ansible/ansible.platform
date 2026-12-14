@@ -12,6 +12,21 @@ from ansible_collections.ansible.platform.plugins.plugin_utils.platform.retry im
 from ansible_collections.ansible.platform.plugins.plugin_utils.platform.types import EndpointOperation, TransformContext
 
 
+def _direct_client_with_transport_responses(*responses):
+    client = DirectHTTPClient.__new__(DirectHTTPClient)
+    client.base_url = "https://gateway.example"
+    client.api_versions = {"gateway": "1"}
+    client._authenticated = True
+    client.request_timeout = 10
+    client.verify_ssl = True
+    client.retry_config = None
+    client._ansible_tls_kwargs = MagicMock(return_value={})
+    client.session = MagicMock()
+    client.session.open.side_effect = list(responses)
+    client._make_request = MagicMock(wraps=client._make_request)
+    return client
+
+
 def test_operation_logging_omits_payload_values(caplog):
     """Send credentials to the API without including them in INFO logs."""
     client = DirectHTTPClient.__new__(DirectHTTPClient)
@@ -123,6 +138,50 @@ def test_gateway_settings_retry_warning_omits_exception_text(caplog):
     assert "Retrying _request_with_auth_recovery" in caplog.text
     assert "ConnectionError" in caplog.text
     assert private_value not in caplog.text
+
+
+def test_gateway_settings_search_api_redacts_initial_failure(caplog):
+    """Raw search requests classify Gateway settings for safe logging."""
+    private_value = "private-setting-value"
+    client = _direct_client_with_transport_responses(RuntimeError(f"transport echoed {private_value}"))
+
+    with caplog.at_level("ERROR", logger=DirectHTTPClient.__module__):
+        with pytest.raises(RuntimeError, match=private_value):
+            client.search_api("/api/gateway/v1/settings/all/")
+
+    assert private_value not in caplog.text
+    assert "RuntimeError" in caplog.text
+    assert client._make_request.call_args.kwargs["resource"] == "settings"
+
+
+def test_gateway_settings_search_api_redacts_pagination_failure(caplog):
+    """Raw paginated search requests classify settings for safe logging."""
+    private_value = "private-setting-value"
+    first_page = MagicMock(status=200)
+    first_page.read.return_value = b'{"count": 2, "results": [{"id": 1}], "next": "/api/gateway/v1/settings/all/?page=2"}'
+    client = _direct_client_with_transport_responses(first_page, RuntimeError(f"transport echoed {private_value}"))
+
+    with caplog.at_level("ERROR", logger=DirectHTTPClient.__module__):
+        with pytest.raises(RuntimeError, match=private_value):
+            client.search_api("/api/gateway/v1/settings/all/", return_all=True)
+
+    assert private_value not in caplog.text
+    assert "RuntimeError" in caplog.text
+    assert [call.kwargs["resource"] for call in client._make_request.call_args_list] == ["settings", "settings"]
+
+
+def test_gateway_settings_direct_request_redacts_transport_failure(caplog):
+    """Raw direct requests classify Gateway settings for safe logging."""
+    private_value = "private-setting-value"
+    client = _direct_client_with_transport_responses(RuntimeError(f"transport echoed {private_value}"))
+
+    with caplog.at_level("ERROR", logger=DirectHTTPClient.__module__):
+        with pytest.raises(RuntimeError, match=private_value):
+            client.direct_request("PUT", "/api/gateway/v1/settings/all/", data={"private_key": private_value})
+
+    assert private_value not in caplog.text
+    assert "RuntimeError" in caplog.text
+    assert client._make_request.call_args.kwargs["resource"] == "settings"
 
 
 def test_gateway_settings_execute_log_omits_exception_text(caplog):

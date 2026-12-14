@@ -983,7 +983,7 @@ class PlatformService(BaseAPIClient):
                 api_data = mixin_class.from_ansible_data(ansible_data, context)
                 payload = {f: getattr(api_data, f) for f in (get_op.fields or []) if getattr(api_data, f, None) is not None}
                 kwargs["json"] = payload
-            resource = "settings" if self._is_gateway_settings_endpoint(context, get_op.path) else mixin_class.__name__
+            resource = "settings" if self._is_gateway_settings_endpoint(context.service, get_op.path) else mixin_class.__name__
             response = self._make_request(method, url, operation="find", resource=resource, **kwargs)
             api_result = response.json()
             # Singleton result transforms may depend on original request inputs,
@@ -1148,7 +1148,7 @@ class PlatformService(BaseAPIClient):
                     self._invalidate_resource_lookup_cache(context.service, endpoint_op.path)
 
             except Exception as e:
-                if self._is_gateway_settings_endpoint(context, endpoint_op.path):
+                if self._is_gateway_settings_endpoint(context.service, endpoint_op.path):
                     logger.error("Gateway settings API call failed: %s", type(e).__name__)
                     response = getattr(e, "response", None)
                     details = getattr(e, "details", None) or {}
