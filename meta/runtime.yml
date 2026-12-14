@@ -51,7 +51,7 @@ action_groups:
     - controller_settings
     - job_template
     - controller_credential_type
-    - credential_input_source
+    - controller_credential_input_source
     - execution_environment
     - host
     - instance_group

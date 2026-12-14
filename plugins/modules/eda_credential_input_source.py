@@ -72,7 +72,7 @@ options:
 
 seealso:
   - module: ansible.eda.credential_input_source
-  - module: ansible.platform.credential_input_source
+  - module: ansible.platform.controller_credential_input_source
 
 extends_documentation_fragment:
   - ansible.platform.state

@@ -6,7 +6,7 @@
 # GNU General Public License v3.0+ (see COPYING or https://www.gnu.org/licenses/gpl-3.0.txt)
 
 # This module is implemented as an action plugin.
-# See plugins/action/credential_input_source.py for the implementation.
+# See plugins/action/controller_credential_input_source.py for the implementation.
 
 from __future__ import absolute_import, division, print_function
 
@@ -14,7 +14,7 @@ __metaclass__ = type
 
 DOCUMENTATION = """
 ---
-module: credential_input_source
+module: controller_credential_input_source
 author: Red Hat (@RedHatOfficial)
 short_description: Manage Controller credential input sources
 description:
@@ -64,7 +64,7 @@ extends_documentation_fragment:
 
 EXAMPLES = """
 - name: Use CyberArk lookup as password source
-  ansible.platform.credential_input_source:
+  ansible.platform.controller_credential_input_source:
     input_field_name: password
     target_credential: my_machine_credential
     source_credential: cyberark_lookup
@@ -74,13 +74,13 @@ EXAMPLES = """
     state: present
 
 - name: Remove a credential input source
-  ansible.platform.credential_input_source:
+  ansible.platform.controller_credential_input_source:
     input_field_name: password
     target_credential: my_machine_credential
     state: absent
 
 - name: Check if a credential input source exists
-  ansible.platform.credential_input_source:
+  ansible.platform.controller_credential_input_source:
     input_field_name: password
     target_credential: my_machine_credential
     state: exists
@@ -94,7 +94,7 @@ changed:
   returned: always
   type: bool
 
-credential_input_source:
+controller_credential_input_source:
   description: >
     The credential input source resource as it exists after the operation.
 

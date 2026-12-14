@@ -1,5 +1,5 @@
 """
-Ansible CredentialInputSource dataclass - user-facing stable interface.
+Ansible ControllerCredentialInputSource dataclass - user-facing stable interface.
 
 This dataclass represents the credential input source as seen by Ansible playbooks.
 Field names and types remain stable across API versions.
@@ -10,7 +10,7 @@ from typing import Any, Dict, Optional
 
 
 @dataclass
-class AnsibleCredentialInputSource:
+class AnsibleControllerCredentialInputSource:
     """Ansible representation of a Controller credential input source."""
 
     # Required / identity (composite key: target_credential + input_field_name)
