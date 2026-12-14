@@ -230,6 +230,7 @@ def api(monkeypatch):
         ("workflow_job_template_nodes", None, "/api/controller/v7/workflow_job_template_nodes/"),
         # Existing registered EDA resources
         ("activations", None, "/api/eda/v1/activations/"),
+        ("decision-environments", None, "/api/eda/v1/decision-environments/"),
         # New registered EDA resources (underscore names rewritten to hyphenated API paths)
         ("decision_environments", None, "/api/eda/v1/decision-environments/"),
         ("eda_credentials", None, "/api/eda/v1/eda-credentials/"),
@@ -238,8 +239,12 @@ def api(monkeypatch):
         ("controller_projects", None, "/api/controller/v7/projects/"),
         ("eda_projects", None, "/api/eda/v1/projects/"),
         ("controller_projects/42", None, "/api/controller/v7/projects/42/"),
+        ("/controller_projects/42", None, "/api/controller/v7/projects/42/"),
+        ("/eda_decision_environments/42", None, "/api/eda/v1/decision-environments/42/"),
+        ("eda_credential_types", None, "/api/eda/v1/credential-types/"),
         # Explicit service overrides prefix stripping
         ("controller_projects", "gateway", "/api/gateway/v1/controller_projects/"),
+        ("decision_environments", "eda", "/api/eda/v1/decision-environments/"),
         # Ambiguous resources default to gateway
         ("projects", None, "/api/gateway/v1/projects/"),
         # Explicit service, gateway defaults, full paths

@@ -178,12 +178,16 @@ _RESOURCE_SERVICES = {
     "workflow_job_templates": "controller",
     # EDA — /api/eda/v1/<endpoint>/
     "activations": "eda",
+    "decision-environments": "eda",
     "decision_environments": "eda",
     "eda_credentials": "eda",
     "event_streams": "eda",
 }
 
 _RESOURCE_API_ENDPOINTS = {
+    "credential_input_sources": "credential-input-sources",
+    "credential_types": "credential-types",
+    "decision-environments": "decision-environments",
     "decision_environments": "decision-environments",
     "eda_credentials": "eda-credentials",
     "event_streams": "event-streams",
@@ -266,21 +270,25 @@ class LookupModule(LookupBase):
         service = "gateway"
         if not relative_path.startswith("api/"):
             resource = relative_path.partition("?")[0].partition("/")[0]
+            endpoint_resource = resource
+            endpoint_suffix = relative_path[len(resource) :]
+            leading_slash = "/" if endpoint.startswith("/") else ""
             explicit_service = self._to_plain(self.get_option("service"))
             if explicit_service:
                 service = explicit_service
             elif resource in _RESOURCE_SERVICES:
                 service = _RESOURCE_SERVICES[resource]
-                if resource in _RESOURCE_API_ENDPOINTS:
-                    api_name = _RESOURCE_API_ENDPOINTS[resource]
-                    endpoint = api_name + endpoint[len(resource) :]
             else:
                 for prefix in _SERVICE_PREFIXES:
                     if resource.startswith(prefix):
                         service = prefix.rstrip("_")
-                        stripped = resource[len(prefix) :]
-                        endpoint = stripped + endpoint[len(resource) :]
+                        endpoint_resource = resource[len(prefix) :]
                         break
+            if service == "eda":
+                endpoint_resource = _RESOURCE_API_ENDPOINTS.get(endpoint_resource, endpoint_resource)
+                endpoint = leading_slash + endpoint_resource + endpoint_suffix
+            elif endpoint_resource != resource:
+                endpoint = leading_slash + endpoint_resource + endpoint_suffix
         query_params = self._to_plain(self.get_option("query_params")) or {}
         return_all = bool(self.get_option("return_all"))
         max_objects = int(self.get_option("max_objects") or 1000)
