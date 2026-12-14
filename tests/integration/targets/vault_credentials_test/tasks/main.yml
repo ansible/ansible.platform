@@ -41,7 +41,7 @@
     that:
       - not token_result.failed
       - token_result.token is defined
-      - token_result.id is defined
+      - token_result.token.id is defined
     fail_msg: "Token creation with vault-like credentials failed"
     success_msg: "Token creation with vault-like credentials succeeded"
 
@@ -70,7 +70,7 @@
     aap_validate_certs: "{{ aap_validate_certs }}"
     aap_username: "{{ aap_username | string }}"
     aap_password: "{{ aap_password | string }}"
-    existing_token_id: "{{ token_result.id }}"
+    existing_token_id: "{{ token_result.token.id }}"
     state: absent
-  when: token_result.id is defined
+  when: token_result.token.id is defined
 ...

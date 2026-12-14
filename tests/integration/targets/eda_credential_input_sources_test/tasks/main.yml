@@ -150,7 +150,8 @@
         that:
           - exists_result is not changed
           - exists_result.exists | bool
-          - exists_result.input_field_name == "password"
+          - exists_result.id is defined
+          - exists_result.eda_credential_input_source.input_field_name == "password"
           - metadata_preview is not changed
           - metadata_apply is not changed
           - exists_result.eda_credential_input_source.metadata == update_result.eda_credential_input_source.metadata
