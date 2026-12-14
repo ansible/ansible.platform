@@ -17,6 +17,11 @@ from ansible_collections.ansible.platform.plugins.lookup.schedule_rrule import L
             "DTSTART;TZID=America/New_York:20200416T034507 RRULE:FREQ=MINUTELY;COUNT=2;INTERVAL=1",
         ),
         (
+            "minute",
+            {"start_date": "2020-04-16 03:45:07", "end_on": "2020-04-17 03:45:07", "timezone": "America/Los_Angeles"},
+            "DTSTART;TZID=America/Los_Angeles:20200416T034507 RRULE:FREQ=MINUTELY;UNTIL=20200417T104507Z;INTERVAL=1",
+        ),
+        (
             "week",
             {"start_date": "2020-04-16 03:45:07", "on_days": "saturday,monday , friday"},
             "DTSTART;TZID=America/New_York:20200416T034507 RRULE:FREQ=WEEKLY;BYDAY=MO,FR,SA;INTERVAL=1",

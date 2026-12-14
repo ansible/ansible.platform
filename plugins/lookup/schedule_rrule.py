@@ -137,11 +137,16 @@ class LookupModule(LookupBase):
         }
 
     @staticmethod
-    def parse_date_time(date_string):
+    def parse_date_time(date_string, timezone=None):
         try:
-            return datetime.strptime(date_string, "%Y-%m-%d %H:%M:%S")
+            parsed = datetime.strptime(date_string, "%Y-%m-%d %H:%M:%S")
         except ValueError:
-            return datetime.strptime(date_string, "%Y-%m-%d")
+            parsed = datetime.strptime(date_string, "%Y-%m-%d")
+
+        if timezone:
+            local = pytz.timezone(timezone).localize(parsed)
+            return local.astimezone(pytz.UTC).replace(tzinfo=None)
+        return parsed
 
     def run(self, terms, variables=None, **kwargs):
         if len(terms) != 1:
@@ -152,7 +157,6 @@ class LookupModule(LookupBase):
         return self.get_rrule(frequency, kwargs)
 
     def get_rrule(self, frequency, kwargs):
-
         if frequency not in self.frequencies:
             raise AnsibleError("Frequency of {0} is invalid".format(frequency))
 
@@ -160,6 +164,10 @@ class LookupModule(LookupBase):
             "freq": self.frequencies[frequency],
             "interval": kwargs.get("every", 1),
         }
+        timezone = kwargs.get("timezone", "America/New_York")
+        if timezone not in pytz.all_timezones:
+            raise AnsibleError("Timezone parameter is not valid")
+        until_is_utc = False
 
         if "start_date" in kwargs:
             try:
@@ -176,7 +184,8 @@ class LookupModule(LookupBase):
                     rrule_kwargs["count"] = int(end_on)
                 else:
                     try:
-                        rrule_kwargs["until"] = LookupModule.parse_date_time(end_on)
+                        rrule_kwargs["until"] = LookupModule.parse_date_time(end_on, timezone)
+                        until_is_utc = True
                     except Exception as e:
                         raise AnsibleError("Parameter end_on must either be an integer or in the format YYYY-MM-DD [HH:MM:SS]") from e
 
@@ -220,13 +229,9 @@ class LookupModule(LookupBase):
 
         my_rule = rrule.rrule(**rrule_kwargs)
 
-        timezone = "America/New_York"
-        if "timezone" in kwargs:
-            if kwargs["timezone"] not in pytz.all_timezones:
-                raise AnsibleError("Timezone parameter is not valid")
-            timezone = kwargs["timezone"]
-
         return_rrule = str(my_rule).replace("\n", " ").replace("DTSTART:", "DTSTART;TZID={0}:".format(timezone))
+        if until_is_utc:
+            return_rrule = re.sub(r"(UNTIL=\d{8}T\d{6})(?=;|$)", r"\1Z", return_rrule)
         if kwargs.get("every", 1) == 1:
             return_rrule = "{0};INTERVAL=1".format(return_rrule)
 
