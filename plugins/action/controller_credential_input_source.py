@@ -6,12 +6,12 @@ from __future__ import absolute_import, division, print_function
 
 __metaclass__ = type
 from ansible_collections.ansible.platform.plugins.action.base_action import BaseResourceActionPlugin
-from ansible_collections.ansible.platform.plugins.plugin_utils.ansible_models.credential_input_source import (
-    AnsibleCredentialInputSource,
+from ansible_collections.ansible.platform.plugins.plugin_utils.ansible_models.controller_credential_input_source import (
+    AnsibleControllerCredentialInputSource,
 )
 
 
 class ActionModule(BaseResourceActionPlugin):
-    MODULE_NAME = "credential_input_source"
-    MODEL_CLASS = AnsibleCredentialInputSource
+    MODULE_NAME = "controller_credential_input_source"
+    MODEL_CLASS = AnsibleControllerCredentialInputSource
     _NO_LOG_FIELDS = frozenset({"metadata"})

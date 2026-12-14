@@ -10,7 +10,7 @@
     gateway_validate_certs: false
   tasks:
     - name: Get credential input source (state exists, connection local)
-      ansible.platform.credential_input_source:
+      ansible.platform.controller_credential_input_source:
         input_field_name: password
         target_credential: "1"
         state: exists
@@ -42,7 +42,7 @@
     ansible_platform_use_persistent_connection: false
   tasks:
     - name: Get credential input source (state exists, http direct)
-      ansible.platform.credential_input_source:
+      ansible.platform.controller_credential_input_source:
         input_field_name: username
         target_credential: "1"
         state: exists
@@ -66,7 +66,7 @@
     ansible_platform_use_persistent_connection: true
   tasks:
     - name: Get credential input source (state exists, http persistent)
-      ansible.platform.credential_input_source:
+      ansible.platform.controller_credential_input_source:
         input_field_name: ssh_key_data
         target_credential: "1"
         state: exists
