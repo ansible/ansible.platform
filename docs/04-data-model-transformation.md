@@ -1131,11 +1131,12 @@ re-investigation.
 `DirectHTTPClient._detect_api_version()` first pings `/api/gateway/v1/ping/` and reads
 the `X-API-Version` header. If that tier fails, it probes `/api/gateway/` and checks
 the header or `current_version` response field. If every detection tier fails, the
-method raises `RuntimeError`; callers may use an uncached `"1"` fallback only when
-version `"1"` is present in the collection's supported Gateway versions. The
-collection never assumes a newer version exists. When Gateway ships API v2, the
-detection logic must be updated to try v2 paths. This is a known future trigger,
-not a current bug.
+method raises `RuntimeError`. Both `DirectHTTPClient` callers catch that error,
+set `self.api_version` to `"1"` without checking the discovered supported-version
+list, update the `X-API-Version` header, and retain that value for later requests.
+This is the current compatibility fallback; when Gateway ships API v2, the
+detection logic and fallback policy must be updated deliberately rather than
+assuming a newer version exists.
 
 ### Shared RPC Interfaces
 
