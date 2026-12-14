@@ -12,6 +12,35 @@ from typing import Any, Dict, Optional
 logger = logging.getLogger(__name__)
 
 
+def _response_body_as_text(body: Any) -> str:
+    """Convert a response body to text without losing invalid byte sequences."""
+    if isinstance(body, bytes):
+        return body.decode("utf-8", errors="replace")
+    return body if isinstance(body, str) else str(body)
+
+
+def get_error_response_body(exception: Exception) -> str:
+    """Return the complete raw response body attached to an exception, if any."""
+    response = getattr(exception, "response", None)
+    if response is not None:
+        body = getattr(response, "text", None)
+        if body:
+            return _response_body_as_text(body)
+        body = getattr(response, "content", None)
+        if body:
+            return _response_body_as_text(body)
+
+    body = getattr(exception, "response_body", None)
+    if body:
+        return _response_body_as_text(body)
+
+    details = getattr(exception, "details", None) or {}
+    body = details.get("response_body") if isinstance(details, dict) else None
+    if body:
+        return _response_body_as_text(body)
+    return ""
+
+
 def format_error_response_body(exception: Exception) -> str:
     """Return a readable API response body attached to an exception, if any."""
     response = getattr(exception, "response", None)
@@ -22,8 +51,7 @@ def format_error_response_body(exception: Exception) -> str:
     if not body:
         return ""
 
-    if isinstance(body, bytes):
-        body = body.decode("utf-8", errors="replace")
+    body = _response_body_as_text(body)
 
     try:
         return str(json.loads(body))
@@ -205,11 +233,11 @@ class APIError(PlatformError):
         resource: Optional[str] = None,
         details: Optional[Dict[str, Any]] = None,
         status_code: Optional[int] = None,
-        response_body: Optional[Dict[str, Any]] = None,
+        response_body: Optional[Any] = None,
     ):
         super().__init__(message, operation, resource, details)
         self.status_code = status_code
-        self.response_body = response_body or {}
+        self.response_body = response_body if response_body is not None else {}
 
         # Determine if retryable based on status code
         if status_code:
@@ -345,10 +373,9 @@ def classify_exception(exception: Exception, operation: Optional[str] = None, re
     elif isinstance(exception, requests.exceptions.HTTPError):
         status_code = None
         response = getattr(exception, "response", None)
-        response_body = None
+        response_body = get_error_response_body(exception)
         if response is not None:
             status_code = getattr(response, "status_code", None)
-            response_body = getattr(response, "text", None)
         details = {"status_code": status_code, "original_exception": str(exception)}
         if response_body:
             details["response_body"] = response_body[:500]
@@ -358,6 +385,7 @@ def classify_exception(exception: Exception, operation: Optional[str] = None, re
             resource=resource,
             details=details,
             status_code=status_code,
+            response_body=response_body,
         )
 
     elif isinstance(exception, ValueError) and ("auth" in str(exception).lower() or "credential" in str(exception).lower()):

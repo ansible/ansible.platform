@@ -357,6 +357,34 @@ class TestActionPreparation(unittest.TestCase):
         )()
         self.assertTrue(BaseResourceActionPlugin._is_resource_not_found(bare_404))
 
+    def test_long_json_response_body_is_classified_using_complete_body(self):
+        body = '{"detail": "' + ("x" * 1000) + '"}'
+        error = type(
+            "APIError",
+            (),
+            {
+                "status_code": 404,
+                "details": {"status_code": 404, "response_body": body[:500]},
+                "response_body": body,
+                "response": None,
+            },
+        )()
+        self.assertTrue(BaseResourceActionPlugin._is_resource_not_found(error))
+
+    def test_byte_response_body_is_decoded_before_json_classification(self):
+        body = b'{"detail": "Not found."}\xff'
+        error = type(
+            "APIError",
+            (),
+            {
+                "status_code": 404,
+                "details": {"status_code": 404},
+                "response_body": body,
+                "response": None,
+            },
+        )()
+        self.assertEqual(BaseResourceActionPlugin._get_error_response_body(error), '{"detail": "Not found."}�')
+
     def test_run_does_not_create_after_lookup_error(self):
         result, manager = self._run_present_with_find_error(ValueError("503 Service Unavailable"))
 

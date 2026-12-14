@@ -443,20 +443,25 @@ class BaseResourceActionPlugin(ActionBase):
 
     @staticmethod
     def _get_error_response_body(exc: Exception) -> Optional[str]:
-        """Extract the response body string from an exception, if available."""
+        """Extract the complete response body string from an exception, if available."""
         response = getattr(exc, "response", None)
         if response is not None:
             body = getattr(response, "text", None)
             if body:
-                return body
+                return body.decode("utf-8", errors="replace") if isinstance(body, bytes) else str(body)
+            body = getattr(response, "content", None)
+            if body:
+                return body.decode("utf-8", errors="replace") if isinstance(body, bytes) else str(body)
+
+        body = getattr(exc, "response_body", None)
+        if body:
+            return body.decode("utf-8", errors="replace") if isinstance(body, bytes) else str(body)
+
         details = getattr(exc, "details", None)
         if isinstance(details, dict):
             body = details.get("response_body")
             if body:
-                return str(body)
-        body = getattr(exc, "response_body", None)
-        if body:
-            return str(body) if not isinstance(body, str) else body
+                return body.decode("utf-8", errors="replace") if isinstance(body, bytes) else str(body)
         return None
 
     @staticmethod
