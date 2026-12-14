@@ -76,7 +76,7 @@ class RetryConfig:
 
             jitter_amount = delay * 0.1  # 10% jitter
             delay = delay + random.uniform(-jitter_amount, jitter_amount)
-            delay = max(0, delay)  # Ensure non-negative
+            delay = max(0, min(delay, self.max_delay))
 
         return delay
 
@@ -84,6 +84,8 @@ class RetryConfig:
 # Default retry configuration
 
 DEFAULT_RETRY_CONFIG = RetryConfig(max_attempts=3, initial_delay=1.0, max_delay=60.0, exponential_base=2.0, jitter=True)
+
+SINGLE_ATTEMPT_METHODS = frozenset({"POST", "DELETE"})
 
 
 def retry_on_failure(config: Optional[RetryConfig] = None, retryable_exceptions: Optional[tuple] = None) -> Callable:
