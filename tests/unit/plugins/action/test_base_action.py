@@ -20,6 +20,7 @@ from ansible_collections.ansible.platform.plugins.action.host import ActionModul
 from ansible_collections.ansible.platform.plugins.action.role_team_assignment import ActionModule as RoleTeamAssignmentAction
 from ansible_collections.ansible.platform.plugins.action.role_user_assignment import ActionModule as RoleUserAssignmentAction
 from ansible_collections.ansible.platform.plugins.plugin_utils.ansible_models.authenticator_user import AnsibleAuthenticatorUser
+from ansible_collections.ansible.platform.plugins.plugin_utils.platform.exceptions import get_error_response_body
 from ansible_collections.ansible.platform.plugins.plugin_utils.platform.loader import DynamicClassLoader
 from ansible_collections.ansible.platform.plugins.plugin_utils.platform.registry import APIVersionRegistry
 from ansible_collections.ansible.platform.plugins.plugin_utils.platform.types import build_endpoint_request
@@ -383,7 +384,7 @@ class TestActionPreparation(unittest.TestCase):
                 "response": None,
             },
         )()
-        self.assertEqual(BaseResourceActionPlugin._get_error_response_body(error), '{"detail": "Not found."}�')
+        self.assertEqual(get_error_response_body(error), '{"detail": "Not found."}�')
 
     def test_run_does_not_create_after_lookup_error(self):
         result, manager = self._run_present_with_find_error(ValueError("503 Service Unavailable"))

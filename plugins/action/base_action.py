@@ -36,7 +36,7 @@ from ansible.utils.display import Display
 from ansible_collections.ansible.platform.plugins.plugin_utils.manager.process_manager import ProcessManager
 from ansible_collections.ansible.platform.plugins.plugin_utils.manager.rpc_client import ManagerRPCClient
 from ansible_collections.ansible.platform.plugins.plugin_utils.platform.direct_client import DirectHTTPClient
-from ansible_collections.ansible.platform.plugins.plugin_utils.platform.exceptions import ResourceNotFoundError
+from ansible_collections.ansible.platform.plugins.plugin_utils.platform.exceptions import ResourceNotFoundError, get_error_response_body
 from ansible_collections.ansible.platform.plugins.plugin_utils.platform.idempotency import canonical_json_object
 
 # ---------------------------------------------------------------------------
@@ -428,8 +428,8 @@ class BaseResourceActionPlugin(ActionBase):
         if status_code is None:
             status_code = getattr(exc, "code", None)
         if str(status_code) == "404":
-            response_body = BaseResourceActionPlugin._get_error_response_body(exc)
-            if response_body is not None and not BaseResourceActionPlugin._is_json_response(response_body):
+            response_body = get_error_response_body(exc)
+            if response_body and not BaseResourceActionPlugin._is_json_response(response_body):
                 return False
             return True
 
@@ -440,29 +440,6 @@ class BaseResourceActionPlugin(ActionBase):
             or message.startswith("resource not found")
             or (message.startswith("resource '") and message.endswith(" not found"))
         )
-
-    @staticmethod
-    def _get_error_response_body(exc: Exception) -> Optional[str]:
-        """Extract the complete response body string from an exception, if available."""
-        response = getattr(exc, "response", None)
-        if response is not None:
-            body = getattr(response, "text", None)
-            if body:
-                return body.decode("utf-8", errors="replace") if isinstance(body, bytes) else str(body)
-            body = getattr(response, "content", None)
-            if body:
-                return body.decode("utf-8", errors="replace") if isinstance(body, bytes) else str(body)
-
-        body = getattr(exc, "response_body", None)
-        if body:
-            return body.decode("utf-8", errors="replace") if isinstance(body, bytes) else str(body)
-
-        details = getattr(exc, "details", None)
-        if isinstance(details, dict):
-            body = details.get("response_body")
-            if body:
-                return body.decode("utf-8", errors="replace") if isinstance(body, bytes) else str(body)
-        return None
 
     @staticmethod
     def _is_json_response(body: str) -> bool:
