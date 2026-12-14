@@ -23,20 +23,10 @@ options:
             - The name or id of the role definition to assign to the user.
         required: True
         type: str
-    object_id:
-        description:
-            - B(Deprecated)
-            - This option is deprecated and will be removed in a release after 2026-05-20.
-            - For associating a user to team(s)/organization(s), please use the object_ids param.
-            - HORIZONTALLINE
-            - Primary key/Name of the object this assignment applies to.
-            - This option is mutually exclusive with I(object_ids) and I(object_ansible_id).
-        required: False
-        type: int
     object_ids:
         description:
             - List of object IDs(Primary Key ) or names this assignment applies to.
-            - This option is mutually exclusive with I(object_id) and I(object_ansible_id).
+            - This option is mutually exclusive with I(object_ansible_id).
         required: False
         type: list
         elements: str
@@ -71,8 +61,8 @@ options:
         type: str
     object_ansible_id:
         description:
-            - UUID of the object(team/organization) this role applies to. Alternative to the object_id/object_ids field.
-            - This option is mutually exclusive with I(object_id) and I(object_ids)
+            - UUID of the object(team/organization) this role applies to. Alternative to the object_ids field.
+            - This option is mutually exclusive with I(object_ids)
         required: False
         type: str
     user_ansible_id:
@@ -98,7 +88,7 @@ EXAMPLES = """
 - name: Give bob organization admin role for a single org
   ansible.platform.role_user_assignment:
     role_definition: Organization Admin
-    object_id: 1
+    object_ids: [1]
     user: bob
   register: assignment
 
@@ -122,14 +112,14 @@ EXAMPLES = """
 - name: Check whether an assignment exists
   ansible.platform.role_user_assignment:
     role_definition: Organization Admin
-    object_id: 1
+    object_ids: [1]
     user: bob
     state: exists
 
 - name: Remove an assignment
   ansible.platform.role_user_assignment:
     role_definition: Organization Admin
-    object_id: 1
+    object_ids: [1]
     user: bob
     state: absent
 ...
