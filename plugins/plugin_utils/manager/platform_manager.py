@@ -190,11 +190,10 @@ class PlatformService(BaseAPIClient):
             PlatformError: Classified platform error
         """
 
-        if retry_config is None:
-            if method.upper() in SINGLE_ATTEMPT_METHODS:
-                retry_config = RetryConfig(max_attempts=1)
-            else:
-                retry_config = self.retry_config
+        if method.upper() in SINGLE_ATTEMPT_METHODS:
+            retry_config = RetryConfig(max_attempts=1)
+        elif retry_config is None:
+            retry_config = self.retry_config
 
         @retry_http_request(config=retry_config)
         def _execute_with_retry():

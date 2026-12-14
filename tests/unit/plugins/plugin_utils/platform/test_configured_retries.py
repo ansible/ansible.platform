@@ -98,6 +98,20 @@ def test_request_override_takes_precedence(client_and_transport):
     assert transport.call_count == 1
 
 
+@pytest.mark.parametrize("method", ["POST", "DELETE"])
+def test_write_methods_override_explicit_retry_config(client_and_transport, monkeypatch, method):
+    client, transport, mode = client_and_transport(GatewayConfig(base_url=URL), 503)
+    if mode == "direct":
+        client._authenticated = True
+        client.api_version = "2"
+    monkeypatch.setattr("time.sleep", lambda _: None)
+
+    with pytest.raises(APIError):
+        client.direct_request(method, URL, retry_config=RetryConfig(max_attempts=3, initial_delay=0, jitter=False))
+
+    assert transport.call_count == 1
+
+
 def test_delay_respects_max_after_jitter(monkeypatch):
     """Jitter must not push delay beyond max_delay."""
     monkeypatch.setattr("random.uniform", lambda a, b: b)
