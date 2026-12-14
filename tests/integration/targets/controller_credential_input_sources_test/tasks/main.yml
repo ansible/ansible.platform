@@ -1,5 +1,5 @@
 ---
-# Integration tests for ansible.platform.credential_input_source
+# Integration tests for ansible.platform.controller_credential_input_source
 
 - name: Generate a test ID
   ansible.builtin.set_fact:
@@ -85,7 +85,7 @@
       delegate_to: localhost
 
     - name: Create credential input source
-      ansible.platform.credential_input_source:
+      ansible.platform.controller_credential_input_source:
         input_field_name: password
         target_credential: "{{ target_credential_name }}"
         source_credential: "{{ source_credential_name }}"
@@ -99,10 +99,10 @@
       ansible.builtin.assert:
         that:
           - created_cis is changed
-          - created_cis.credential_input_source.id is defined
+          - created_cis.controller_credential_input_source.id is defined
 
     - name: Check idempotency
-      ansible.platform.credential_input_source:
+      ansible.platform.controller_credential_input_source:
         input_field_name: password
         target_credential: "{{ target_credential_name }}"
         source_credential: "{{ source_credential_name }}"
@@ -118,7 +118,7 @@
           - idempotent_cis is not changed
 
     - name: Check exists
-      ansible.platform.credential_input_source:
+      ansible.platform.controller_credential_input_source:
         input_field_name: password
         target_credential: "{{ target_credential_name }}"
         state: exists
@@ -130,7 +130,7 @@
           - exists_check.exists
 
     - name: Delete credential input source
-      ansible.platform.credential_input_source:
+      ansible.platform.controller_credential_input_source:
         input_field_name: password
         target_credential: "{{ target_credential_name }}"
         state: absent
@@ -142,7 +142,7 @@
           - deleted_cis is changed
 
     - name: Delete credential input source again
-      ansible.platform.credential_input_source:
+      ansible.platform.controller_credential_input_source:
         input_field_name: password
         target_credential: "{{ target_credential_name }}"
         state: absent
@@ -155,7 +155,7 @@
 
   always:
     - name: Delete credential input source
-      ansible.platform.credential_input_source:
+      ansible.platform.controller_credential_input_source:
         input_field_name: password
         target_credential: "{{ target_credential_name }}"
         state: absent
