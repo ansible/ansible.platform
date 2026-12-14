@@ -300,13 +300,21 @@ class TestExportImportRoundTrip:
         assert "id" not in cleaned
         assert "url" not in cleaned
 
-    def test_user_organization_ids_export_as_organization_names(self):
+    def test_user_organization_ids_are_not_exported(self):
+        """organization_ids is dropped for users; membership is captured by role_user_assignments export."""
         cleaned = clean_resource(
             {"username": "alice", "organization_ids": [1, 2]},
             {"api/gateway/v1/organizations/": {1: "Default", 2: "Engineering"}},
+            "users",
         )
 
-        assert cleaned == {"username": "alice", "organizations": ["Default", "Engineering"]}
+        assert cleaned == {"username": "alice"}
+
+    def test_user_is_platform_auditor_is_not_exported(self):
+        """is_platform_auditor is dropped for users; it is captured by role_user_assignments export."""
+        cleaned = clean_resource({"username": "alice", "is_platform_auditor": True}, {}, "users")
+
+        assert cleaned == {"username": "alice"}
 
     def test_organization_fk_uses_the_resource_service_id_space(self):
         cache = {
@@ -320,7 +328,8 @@ class TestExportImportRoundTrip:
 
         assert controller_resource["organization"] == "Controller Org"
         assert gateway_team["organization"] == "Gateway Org"
-        assert gateway_user["organizations"] == ["Gateway Org"]
+        assert "organizations" not in gateway_user
+        assert "organization_ids" not in gateway_user
 
     def test_project_sync_revision_is_not_exported_as_a_module_input(self):
         cleaned = clean_resource({"name": "Demo", "scm_revision": "abc123"}, {})
