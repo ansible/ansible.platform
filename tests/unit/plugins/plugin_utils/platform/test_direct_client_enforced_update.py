@@ -80,8 +80,13 @@ def _make_client():
 
 def _context(enforced=False):
     return TransformContext(
-        manager=None, session=None, cache={}, api_version="1", service="gateway",
-        operation="update", include_nulls_for_update=enforced,
+        manager=None,
+        session=None,
+        cache={},
+        api_version="1",
+        service="gateway",
+        operation="update",
+        include_nulls_for_update=enforced,
     )
 
 
