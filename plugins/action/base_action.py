@@ -1330,6 +1330,7 @@ class BaseResourceActionPlugin(ActionBase):
                 key not in self._MUTABLE_FK_FIELDS
                 and isinstance(desired_val, str)
                 and not desired_val.isdigit()
+                and not (desired_val == "" and self._CLEARABLE_STRING_FIELDS is not None and key in self._CLEARABLE_STRING_FIELDS)
                 and (isinstance(current_val, str) and current_val.isdigit())
             ):
                 continue

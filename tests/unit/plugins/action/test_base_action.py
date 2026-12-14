@@ -930,6 +930,12 @@ def test_non_clearable_empty_string_does_not_predict_an_update():
     assert not action._should_update({"name": ""}, {"id": 7, "name": "https", "number": 443})
 
 
+def test_clearable_empty_string_updates_digit_only_current_value():
+    """A clearable empty string is not confused with a numeric FK name."""
+    action = _make_resource_action("workflow_job_template", {"name": "Flow", "limit": ""})
+    assert action._should_update({"limit": ""}, {"id": 7, "name": "Flow", "limit": "123"})
+
+
 @pytest.mark.parametrize(
     "module,field", [("schedule", "inventory"), ("schedule", "execution_environment"), ("workflow_job_template_node", "execution_environment")]
 )
