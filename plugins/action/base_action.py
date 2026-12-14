@@ -469,6 +469,7 @@ class BaseResourceActionPlugin(ActionBase):
             return False
         try:
             import json
+
             json.loads(stripped)
             return True
         except (ValueError, TypeError):
