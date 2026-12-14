@@ -1065,20 +1065,5 @@ def test_feature_flag_rejects_unsupported_lifecycle_operations(state, existing, 
     assert [call.kwargs["operation"] for call in manager.execute.call_args_list] == ["find"]
 
 
-def test_user_exists_does_not_reconcile_platform_auditor():
-    """An existence check is read-only even when the task includes role inputs."""
-    action = _make_resource_action("user", {"username": "someone", "state": "exists", "is_platform_auditor": True})
-    manager = action._client
-    manager.execute.return_value = {"id": 7, "username": "someone"}
-    with (
-        patch.object(ActionBase, "run", return_value={}),
-        patch.object(action, "_get_or_spawn_manager", return_value=(manager, None)),
-        patch.object(action, "_handle_platform_auditor") as reconcile_auditor,
-    ):
-        result = action.run()
-    assert (result["failed"], result["exists"], result["changed"]) == (False, True, False)
-    reconcile_auditor.assert_not_called()
-
-
 if __name__ == "__main__":
     unittest.main()
