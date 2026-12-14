@@ -921,7 +921,7 @@ class PlatformService(BaseAPIClient):
             raise ValueError("No delete operation defined for this resource")
 
         resource_id = ansible_data.id
-        if not resource_id:
+        if not resource_id or (isinstance(resource_id, str) and not str(resource_id).strip()):
             raise ValueError("Resource ID required for delete operation")
 
         path = delete_op.path
