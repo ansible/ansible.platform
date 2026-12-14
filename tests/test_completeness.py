@@ -99,6 +99,7 @@ ignore_api_parameters = {
     "team": ["users", "admins"],  # TODO: remove when removed from API
     "organization": ["users", "admins"],  # TODO: remove when removed from API
     "role_team_assignment": ["object_ansible_id", "object_id"],  # TODO: remove when removed from API
+    "role_user_assignment": ["object_id"],  # module option removed (AAP-105495); API field kept as internal wire format
     "instance": ["peers"],
     # Removed module options; Gateway still advertises these API fields.
     "user": ["organization_ids", "is_platform_auditor", "authenticators", "authenticator_uid"],
