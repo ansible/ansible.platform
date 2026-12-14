@@ -924,6 +924,12 @@ def test_empty_description_round_trip_does_not_predict_an_update(module):
     assert not action._should_update({"description": ""}, current)
 
 
+def test_non_clearable_empty_string_does_not_predict_an_update():
+    """An empty HTTP-port name is omitted rather than entering the update path."""
+    action = _make_resource_action("http_port", {"name": "", "number": 443})
+    assert not action._should_update({"name": ""}, {"id": 7, "name": "https", "number": 443})
+
+
 @pytest.mark.parametrize(
     "module,field", [("schedule", "inventory"), ("schedule", "execution_environment"), ("workflow_job_template_node", "execution_environment")]
 )

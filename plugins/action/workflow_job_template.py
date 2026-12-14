@@ -29,6 +29,7 @@ _SERVICE = "controller"
 class ActionModule(BaseResourceActionPlugin):
     MODULE_NAME = "workflow_job_template"
     MODEL_CLASS = AnsibleWorkflowJobTemplate
+    _CLEARABLE_STRING_FIELDS: frozenset[str] = frozenset({"description", "scm_branch", "limit"})
     LOOKUP_FIELD = "name"
 
     _WRITE_ONLY_FIELDS = frozenset(

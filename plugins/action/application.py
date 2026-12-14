@@ -15,6 +15,7 @@ class ActionModule(BaseResourceActionPlugin):
     MODULE_NAME = "application"
     MODEL_CLASS = AnsibleApplication
     _DEFAULT_FIELDS_TO_OMIT_ON_UPDATE = frozenset({"pkce_required"})
+    _CLEARABLE_STRING_FIELDS = frozenset({"description", "redirect_uris", "post_logout_redirect_uris", "app_url"})
 
     # API-generated; returned flat only, not in the nested dict (not round-trip safe as input).
     # client_secret is only present in the POST response — absent on GET/PATCH.

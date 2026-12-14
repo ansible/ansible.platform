@@ -13,3 +13,4 @@ class ActionModule(BaseResourceActionPlugin):
     MODULE_NAME = "http_port"
     MODEL_CLASS = AnsibleHttpPort
     _DEFAULT_FIELDS_TO_OMIT_ON_UPDATE = frozenset({"use_https", "is_api_port"})
+    _CLEARABLE_STRING_FIELDS = frozenset()
