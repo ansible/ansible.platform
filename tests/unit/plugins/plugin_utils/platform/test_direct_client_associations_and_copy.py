@@ -482,7 +482,7 @@ class TestSearchApi(unittest.TestCase):
 
     def test_non_return_all_raises_on_json_parse_failure(self):
         with unittest.mock.patch.object(self.client, "_make_request", return_value=self._bad_json_response()):
-            with self.assertRaises(Exception):
+            with self.assertRaises(json.JSONDecodeError):
                 self.client.search_api("/api/controller/v2/job_templates/42/credentials/")
 
     def test_relative_endpoint_uses_requested_service(self):
