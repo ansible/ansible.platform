@@ -8,6 +8,7 @@ __metaclass__ = type
 
 import traceback as _tb
 
+from ansible.errors import AnsibleError
 from ansible_collections.ansible.platform.plugins.action.base_action import BaseResourceActionPlugin
 from ansible_collections.ansible.platform.plugins.plugin_utils.ansible_models.role_user_assignment import AnsibleRoleUserAssignment
 
@@ -19,30 +20,41 @@ class ActionModule(BaseResourceActionPlugin):
     _WRITE_ONLY_FIELDS = frozenset({"object_ids"})
     _PRESERVE_RESULT_ID_FIELDS = frozenset({"object_id"})
     _MUTUALLY_EXCLUSIVE = [
-        ["object_id", "object_ids"],
-        ["object_id", "object_ansible_id"],
         ["object_ids", "object_ansible_id"],
-        ["object_id", "object_name"],
         ["object_ansible_id", "object_name"],
         ["user", "user_id"],
         ["user", "user_ansible_id"],
         ["user_id", "user_ansible_id"],
     ]
+    _REQUIRED_TOGETHER = [["object_name", "object_type"]]
+
+    def _validate_action_input(self):
+        """Require a non-empty portable object name/type pair."""
+        validated = super()._validate_action_input()
+        supplied = self._task.args
+        portable_fields = ("object_name", "object_type")
+        for field in portable_fields:
+            if field not in supplied:
+                continue
+            value = validated.validated_params.get(field)
+            if value is None or not str(value).strip():
+                raise AnsibleError("object_name and object_type must both be non-empty when supplied")
+        return validated
 
     def run(self, tmp=None, task_vars=None):
         """
         Custom run() for role_user_assignment.
 
         Supports three object-selection modes:
-        - object_id/object_ansible_id (scalar): standard path via the base class,
-          except state=exists, which shares the multi-object result contract.
+        - object_ansible_id (scalar): standard path via the base class, except
+          state=exists, which shares the multi-object result contract.
         - object_ids (list): iterate, resolving each entry -> object_id, then
           idempotent create/delete per object.
         - Neither: system-wide assignment, single-object path via the base class.
         """
         task_args = self._task.args
         state = task_args.get("state", "present")
-        has_scalar_selector = task_args.get("object_id") is not None or bool(task_args.get("object_ansible_id"))
+        has_scalar_selector = bool(task_args.get("object_ansible_id"))
         if not task_args.get("object_ids") and not (state == "exists" and has_scalar_selector):
             return super().run(tmp, task_vars)
 
@@ -66,14 +78,12 @@ class ActionModule(BaseResourceActionPlugin):
             check_mode = getattr(self._task, "check_mode", False)
             object_ids_raw = validated_params.get("object_ids") or []
             if state == "exists" and not object_ids_raw:
-                if validated_params.get("object_id") is not None:
-                    object_ids_raw = [{"object_id": validated_params["object_id"]}]
-                elif validated_params.get("object_ansible_id"):
+                if validated_params.get("object_ansible_id"):
                     object_ids_raw = [{"object_ansible_id": validated_params["object_ansible_id"]}]
 
             # ---- multi-object path: iterate over object_ids ------------------
             # Base data (role + user, shared across all assignments)
-            _skip = self._AUTH_PARAMS | {"object_ids", "state", "object_id", "object_ansible_id"}
+            _skip = self._AUTH_PARAMS | {"object_ids", "state", "object_ansible_id"}
             base_data = {k: v for k, v in validated_params.items() if v is not None and k not in _skip}
 
             all_changed = False

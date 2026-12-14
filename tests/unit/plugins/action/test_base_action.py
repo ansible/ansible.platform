@@ -354,7 +354,9 @@ class TestActionPreparation(unittest.TestCase):
         self.assertEqual(result["role_team_assignment"]["object_id"], 202)
         self.assertEqual(result["object_id"], 202)
 
-    def test_role_user_assignment_preserves_scalar_object_id_in_results(self):
+    def test_role_user_assignment_preserves_resolved_object_id_in_results(self):
+        """The resolved object_id output field survives result-cleaning (_PRESERVE_RESULT_ID_FIELDS),
+        independent of which input (object_ids list, object_ansible_id, ...) resolved it."""
         action = RoleUserAssignmentAction.__new__(RoleUserAssignmentAction)
         action._task = MagicMock()
         action._task.args = {}
@@ -366,9 +368,9 @@ class TestActionPreparation(unittest.TestCase):
         manager.execute.side_effect = [{}, manager_result]
         prepared = {
             "result": {},
-            "argspec": {"argument_spec": {"role_definition": {}, "user": {}, "object_id": {}}},
-            "validated_params": {"role_definition": "5", "user": "alice", "object_id": 202, "state": "present"},
-            "resource_data": {"role_definition": "5", "user": "alice", "object_id": 202},
+            "argspec": {"argument_spec": {"role_definition": {}, "user": {}, "object_ansible_id": {}}},
+            "validated_params": {"role_definition": "5", "user": "alice", "object_ansible_id": "c891b9f7", "state": "present"},
+            "resource_data": {"role_definition": "5", "user": "alice", "object_ansible_id": "c891b9f7"},
             "write_only_data": {},
             "manager": manager,
         }
@@ -608,7 +610,6 @@ class TestRoleTeamAssignmentMultiObject(unittest.TestCase):
 class TestRoleUserAssignmentExistsMiss(unittest.TestCase):
     def test_scalar_and_list_selector_misses_share_failure_result(self):
         selectors = (
-            {"object_id": 202},
             {"object_ansible_id": "object-uuid"},
             {"object_ids": [202]},
         )

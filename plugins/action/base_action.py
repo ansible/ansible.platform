@@ -1369,7 +1369,7 @@ class BaseResourceActionPlugin(ActionBase):
         """
         strip_from_resource = self._ANSIBLE_DIRECTIVES | (self._READ_ONLY_FIELDS - {"id"}) | {"changed"}
         argspec_fields = set(argspec.get("argument_spec", {}).keys())
-        argspec_resource_fields = (argspec_fields - self._ANSIBLE_DIRECTIVES) | {"id"}
+        argspec_resource_fields = (argspec_fields - self._ANSIBLE_DIRECTIVES) | {"id"} | self._PRESERVE_RESULT_ID_FIELDS
         filtered = {k: v for k, v in manager_result.items() if k in argspec_resource_fields}
         # The API returns these URI lists as whitespace-separated strings. Split
         # them before Ansible's list validator can treat URI commas as separators.
@@ -1386,7 +1386,7 @@ class BaseResourceActionPlugin(ActionBase):
             validated_output = {k: v for k, v in validation_result.validated_parameters.items() if k in filtered}
             if "id" in filtered:
                 validated_output["id"] = filtered["id"]
-            for field in self._JSON_OBJECT_FIELDS | self._PRESERVE_OUTPUT_FIELDS:
+            for field in self._JSON_OBJECT_FIELDS | self._PRESERVE_OUTPUT_FIELDS | self._PRESERVE_RESULT_ID_FIELDS:
                 if field in filtered:
                     validated_output[field] = filtered[field]
         except Exception:
