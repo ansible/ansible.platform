@@ -1,5 +1,5 @@
 """
-API v2 CredentialInputSource dataclass and transform mixin.
+API v2 ControllerCredentialInputSource dataclass and transform mixin.
 
 Handles transformations between Ansible format and Controller API v2 format.
 """
@@ -17,7 +17,7 @@ logger = logging.getLogger(__name__)
 
 
 @dataclass
-class APICredentialInputSource_v2(BaseTransformMixin):
+class APIControllerCredentialInputSource_v2(BaseTransformMixin):
     """API v2 representation of a Controller credential input source."""
 
     description: Optional[str] = None
@@ -30,15 +30,15 @@ class APICredentialInputSource_v2(BaseTransformMixin):
     id: Optional[int] = None
 
 
-class CredentialInputSourceTransformMixin_v2(BaseTransformMixin):
-    """Transform mixin for CredentialInputSource API v2."""
+class ControllerCredentialInputSourceTransformMixin_v2(BaseTransformMixin):
+    """Transform mixin for ControllerCredentialInputSource API v2."""
 
     @classmethod
     def from_ansible_data(
         cls,
         ansible_instance,
         context: Union[TransformContext, Dict[str, Any]],
-    ) -> "APICredentialInputSource_v2":
+    ) -> "APIControllerCredentialInputSource_v2":
         api_data: Dict[str, Any] = {}
 
         # input_field_name: pass through directly
@@ -81,7 +81,7 @@ class CredentialInputSourceTransformMixin_v2(BaseTransformMixin):
             if val is not None:
                 api_data[field] = val
 
-        return APICredentialInputSource_v2(**api_data)
+        return APIControllerCredentialInputSource_v2(**api_data)
 
     @classmethod
     def get_endpoint_operations(cls) -> Dict[str, EndpointOperation]:
@@ -146,7 +146,7 @@ class CredentialInputSourceTransformMixin_v2(BaseTransformMixin):
         api_data: Dict[str, Any],
         context: Union[TransformContext, Dict[str, Any]],
     ):
-        from ....ansible_models.credential_input_source import AnsibleCredentialInputSource
+        from ....ansible_models.controller_credential_input_source import AnsibleControllerCredentialInputSource
 
         target_val = api_data.get("target_credential")
         target_str = str(target_val) if target_val is not None else ""
@@ -154,7 +154,7 @@ class CredentialInputSourceTransformMixin_v2(BaseTransformMixin):
         source_val = api_data.get("source_credential")
         source_str = str(source_val) if source_val is not None else None
 
-        return AnsibleCredentialInputSource(
+        return AnsibleControllerCredentialInputSource(
             input_field_name=api_data.get("input_field_name", ""),
             target_credential=target_str,
             description=api_data.get("description"),
