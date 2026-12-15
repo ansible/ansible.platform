@@ -32,6 +32,7 @@ class EndpointOperation:
         depends_on: Optional name of operation this depends on
         order: Execution order (lower runs first)
         required_fields: Update fields that must be included even when not explicitly set
+        sensitive_payload: Suppress raw request or response details in error diagnostics.
 
     Examples:
         >>> # Main create operation
@@ -62,6 +63,7 @@ class EndpointOperation:
     order: int = 0
     flatten_body: bool = False  # If True, send dict field value as the body directly (for singletons)
     required_fields: Set[str] = dataclass_field(default_factory=set)
+    sensitive_payload: bool = False
 
 
 @dataclass

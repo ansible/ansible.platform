@@ -1134,6 +1134,8 @@ class PlatformService(BaseAPIClient):
                     self._invalidate_resource_lookup_cache(context.service, endpoint_op.path)
 
             except Exception as e:
+                if endpoint_op.sensitive_payload:
+                    raise APIError.from_sensitive_response(e, op_name) from None
                 logger.error("API call failed: %s", e)
                 response = getattr(e, "response", None)
                 details = getattr(e, "details", None) or {}

@@ -68,6 +68,7 @@ class NotificationTemplateTransformMixin_v2(BaseTransformMixin):
                 fields=["name", "description", "organization", "notification_type", "notification_configuration", "messages"],
                 required_for="create",
                 order=1,
+                sensitive_payload=True,
             ),
             "update": EndpointOperation(
                 path="/api/controller/v2/notification_templates/{id}/",
@@ -76,6 +77,7 @@ class NotificationTemplateTransformMixin_v2(BaseTransformMixin):
                 path_params=["id"],
                 required_for="update",
                 order=1,
+                sensitive_payload=True,
             ),
             "delete": EndpointOperation(
                 path="/api/controller/v2/notification_templates/{id}/", method="DELETE", fields=[], path_params=["id"], required_for="delete", order=1

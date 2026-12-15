@@ -22,6 +22,7 @@ class ActionModule(BaseResourceActionPlugin):
 
     _WRITE_ONLY_FIELDS = frozenset({"copy_from"})
     _NO_LOG_FIELDS = frozenset({"notification_configuration"})
+    _EXCLUDED_RESULT_FIELDS = frozenset({"notification_configuration"})
 
     def _resolve_lookup(self, resource, resource_data, validated_params):
         organization = getattr(resource, "organization", None)

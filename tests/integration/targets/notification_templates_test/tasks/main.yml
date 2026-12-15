@@ -9,6 +9,12 @@
     notification_template_name: "Test-NT-{{ test_id }}"
 
 - name: Run Test
+  vars:
+    webhook_configuration:
+      url: "https://example.invalid/webhook"
+      http_method: POST
+      headers: {}
+    updated_webhook_configuration: "{{ webhook_configuration | combine({'url': 'https://example.invalid/updated-webhook'}) }}"
   module_defaults:
     group/ansible.platform.controller:
       gateway_hostname: "{{ gateway_hostname }}"
@@ -35,10 +41,7 @@
         organization: Default
         description: "Integration test notification template"
         notification_type: webhook
-        notification_configuration:
-          url: "https://example.invalid/webhook"
-          http_method: POST
-          headers: {}
+        notification_configuration: "{{ webhook_configuration }}"
         state: present
       register: created_notification_template
 
@@ -50,8 +53,8 @@
           - created_notification_template.notification_template.id is defined
           - created_notification_template.notification_template.description == 'Integration test notification template'
           - created_notification_template.notification_template.notification_type == 'webhook'
-          - created_notification_template.notification_template.notification_configuration.url == 'https://example.invalid/webhook'
-          - created_notification_template.notification_template.notification_configuration.http_method == 'POST'
+          - created_notification_template.notification_configuration is undefined
+          - created_notification_template.notification_template.notification_configuration is undefined
 
     - name: Reapply notification template
       ansible.platform.notification_template:
@@ -59,8 +62,7 @@
         organization: Default
         description: "Integration test notification template"
         notification_type: webhook
-        # Reuse Controller's canonical configuration, which may include defaults.
-        notification_configuration: "{{ created_notification_template.notification_template.notification_configuration }}"
+        notification_configuration: "{{ webhook_configuration }}"
       register: idempotent_notification_template
 
     - name: Assert reapplying notification template makes no changes
@@ -68,6 +70,8 @@
         that:
           - idempotent_notification_template is not changed
           - idempotent_notification_template.notification_template.id == created_notification_template.notification_template.id
+          - idempotent_notification_template.notification_configuration is undefined
+          - idempotent_notification_template.notification_template.notification_configuration is undefined
 
     - name: Update notification template
       ansible.platform.notification_template:
@@ -75,10 +79,7 @@
         organization: Default
         description: "Updated integration test notification template"
         notification_type: webhook
-        notification_configuration:
-          url: "https://example.invalid/updated-webhook"
-          http_method: POST
-          headers: {}
+        notification_configuration: "{{ updated_webhook_configuration }}"
       register: updated_notification_template
 
     - name: Assert update changed the existing notification template
@@ -87,7 +88,25 @@
           - updated_notification_template is changed
           - updated_notification_template.notification_template.id == created_notification_template.notification_template.id
           - updated_notification_template.notification_template.description == 'Updated integration test notification template'
-          - updated_notification_template.notification_template.notification_configuration.url == 'https://example.invalid/updated-webhook'
+          - updated_notification_template.notification_configuration is undefined
+          - updated_notification_template.notification_template.notification_configuration is undefined
+
+    - name: Read the saved webhook configuration from Controller
+      ansible.builtin.uri:
+        url: "{{ gateway_hostname | regex_replace('/$', '') }}/api/controller/v2/notification_templates/{{ updated_notification_template.notification_template.id }}/"
+        url_username: "{{ gateway_username }}"
+        url_password: "{{ gateway_password }}"
+        force_basic_auth: true
+        validate_certs: "{{ gateway_validate_certs | bool }}"
+      delegate_to: localhost
+      no_log: true
+      register: stored_notification_template
+
+    - name: Assert Controller saved the updated webhook configuration
+      ansible.builtin.assert:
+        that:
+          - stored_notification_template.json.notification_configuration.url == updated_webhook_configuration.url
+          - stored_notification_template.json.notification_configuration.http_method == updated_webhook_configuration.http_method
 
     - name: Reapply updated notification template
       ansible.platform.notification_template:
@@ -95,8 +114,7 @@
         organization: Default
         description: "Updated integration test notification template"
         notification_type: webhook
-        # Reuse Controller's canonical configuration, which may include defaults.
-        notification_configuration: "{{ updated_notification_template.notification_template.notification_configuration }}"
+        notification_configuration: "{{ updated_webhook_configuration }}"
       register: idempotent_update_notification_template
 
     - name: Assert reapplying the update makes no changes
@@ -116,6 +134,8 @@
         that:
           - exists_notification_template.exists
           - exists_notification_template is not changed
+          - exists_notification_template.notification_configuration is undefined
+          - exists_notification_template.notification_template.notification_configuration is undefined
 
     - name: Rename notification template
       ansible.platform.notification_template:
