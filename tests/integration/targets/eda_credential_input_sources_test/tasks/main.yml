@@ -171,7 +171,7 @@
       ansible.builtin.assert:
         that:
           - check_delete_result is changed
-          - check_delete_result.id == create_result.eda_credential_input_source.id
+          - check_delete_result.eda_credential_input_source.id == create_result.eda_credential_input_source.id
 
     - name: Delete credential input source
       ansible.platform.eda_credential_input_source:
