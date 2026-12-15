@@ -213,16 +213,6 @@ options:
     opa_query_path:
       type: str
       description: The query path for the OPA policy to evaluate prior to job execution. The query path should be formatted as package/rule.
-    credential:
-      type: str
-      description:
-        - Name, ID, or named URL of the credential to use for the job template.
-        - Deprecated, use C(credentials).
-    vault_credential:
-      type: str
-      description:
-        - Name, ID, or named URL of the vault credential to use for the job template.
-        - Deprecated, use C(credentials).
     credentials:
       type: list
       elements: str
