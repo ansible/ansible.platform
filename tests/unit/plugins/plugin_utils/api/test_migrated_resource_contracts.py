@@ -270,8 +270,10 @@ def _update_responder(client_mode: str, current: dict, patch_response: dict | No
     return respond
 
 
-@pytest.mark.parametrize("client_mode", ["direct", "persistent"])
-@pytest.mark.parametrize("operation", ["create", "update"])
+@pytest.mark.parametrize(
+    "client_mode,operation",
+    [("direct", "create"), ("direct", "update"), ("persistent", "create"), ("persistent", "update")],
+)
 def test_notification_write_omits_sensitive_api_error_response(client_mode, operation, caplog):
     client = _client(client_mode)
     header = "synthetic-notification-header"
@@ -292,12 +294,10 @@ def test_notification_write_omits_sensitive_api_error_response(client_mode, oper
     with caplog.at_level(logging.INFO), pytest.raises(APIError) as raised:
         client.execute(operation, "notification_template", data)
 
-    assert raised.value.status_code == 400
-    assert raised.value.operation == operation
-    assert "HTTP 400" in str(raised.value)
-    assert header not in json.dumps(raised.value.to_dict())
-    assert header not in "".join(traceback.format_exception(raised.value))
-    assert header not in caplog.text
+    safe_error = raised.value
+    error_output = "\n".join((json.dumps(safe_error.to_dict()), "".join(traceback.format_exception(safe_error)), caplog.text))
+    assert (safe_error.status_code, str(safe_error)) == (400, f"API request failed: HTTP 400 | Operation: {operation}")
+    assert header not in error_output
     assert client._make_request.call_args.kwargs["json"]["notification_configuration"] == configuration
 
 

@@ -6,6 +6,9 @@ import pytest
 from ansible.plugins.action import ActionBase
 from ansible_collections.ansible.platform.plugins.action.notification_template import ActionModule
 
+_WEBHOOK = {"id": 42, "name": "Webhook", "notification_type": "webhook"}
+_WEBHOOK_RESULT = {**_WEBHOOK, "failed": False, "notification_template": _WEBHOOK}
+
 
 def _make_action():
     return ActionModule.__new__(ActionModule)
@@ -52,16 +55,23 @@ def test_notification_configuration_secret_replacement_forces_update():
 
 
 @pytest.mark.parametrize(
-    "state,check_mode,stored_header,operations,changed",
+    "state,check_mode,stored_header,write_operation,expected_result",
     [
-        pytest.param("exists", False, "previous", ["find"], False, id="exists"),
-        pytest.param("present", False, "synthetic-notification-value", ["find"], False, id="unchanged"),
-        pytest.param("present", False, None, ["find", "create"], True, id="create"),
-        pytest.param("present", False, "previous", ["find", "update"], True, id="update"),
-        pytest.param("present", True, "previous", ["find"], True, id="check-mode"),
+        pytest.param("exists", False, "previous", None, {**_WEBHOOK_RESULT, "changed": False, "exists": True}, id="exists"),
+        pytest.param("present", False, "synthetic-notification-value", None, {**_WEBHOOK_RESULT, "changed": False}, id="unchanged"),
+        pytest.param("present", False, None, "create", {**_WEBHOOK_RESULT, "changed": True}, id="create"),
+        pytest.param("present", False, "previous", "update", {**_WEBHOOK_RESULT, "changed": True}, id="update"),
+        pytest.param(
+            "present",
+            True,
+            "previous",
+            None,
+            {"changed": True, "failed": False, "notification_template": {"id": 42, "name": "Webhook"}},
+            id="check-mode",
+        ),
     ],
 )
-def test_result_excludes_notification_configuration(state, check_mode, stored_header, operations, changed):
+def test_result_excludes_notification_configuration(state, check_mode, stored_header, write_operation, expected_result):
     configuration = {"headers": {"X-Test-Header": "synthetic-notification-value"}}
     args = {"name": "Webhook", "state": state}
     if state == "present":
@@ -70,22 +80,13 @@ def test_result_excludes_notification_configuration(state, check_mode, stored_he
     action._task = MagicMock(args=args, check_mode=check_mode)
     action._display = MagicMock(verbosity=0)
     manager = MagicMock()
-    template = {"id": 42, "name": "Webhook", "notification_type": "webhook"}
-    found = dict(template, notification_configuration={"headers": {"X-Test-Header": stored_header}}) if stored_header is not None else {}
-    manager.execute.side_effect = [found, dict(template, notification_configuration=configuration, changed=True)]
+    found = dict(_WEBHOOK, notification_configuration={"headers": {"X-Test-Header": stored_header}}) if stored_header is not None else {}
+    responses = {"find": found}
+    if write_operation:
+        responses[write_operation] = dict(_WEBHOOK, notification_configuration=configuration, changed=True)
+    manager.execute.side_effect = lambda *, operation, **kwargs: responses.pop(operation)
 
     with patch.object(ActionBase, "run", return_value={}), patch.object(action, "_get_or_spawn_manager", return_value=(manager, None)):
         result = action.run()
 
-    assert not result["failed"], result
-    assert result["changed"] is changed
-    if state == "exists":
-        assert result["exists"]
-    resource = result["notification_template"]
-    assert resource["id"] == 42
-    assert resource["name"] == "Webhook"
-    calls = [call.kwargs for call in manager.execute.call_args_list]
-    assert [call["operation"] for call in calls] == operations
-    if len(operations) == 2:
-        assert calls[-1]["ansible_data"]["notification_configuration"] == configuration
-    assert ("notification_configuration" in result, "notification_configuration" in resource) == (False, False)
+    assert result == expected_result

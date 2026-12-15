@@ -93,7 +93,9 @@
 
     - name: Read the saved webhook configuration from Controller
       ansible.builtin.uri:
-        url: "{{ gateway_hostname | regex_replace('/$', '') }}/api/controller/v2/notification_templates/{{ updated_notification_template.notification_template.id }}/"
+        url: >-
+          {{ (gateway_hostname | regex_replace('/$', '')) ~ '/api/controller/v2/notification_templates/'
+             ~ updated_notification_template.notification_template.id ~ '/' }}
         url_username: "{{ gateway_username }}"
         url_password: "{{ gateway_password }}"
         force_basic_auth: true
