@@ -293,9 +293,9 @@ class BaseResourceActionPlugin(ActionBase):
         "controller": frozenset(
             {
                 "controller_credential",
+                "controller_credential_input_source",
                 "controller_credential_type",
                 "controller_project",
-                "credential_input_source",
                 "execution_environment",
                 "group",
                 "host",
@@ -357,9 +357,9 @@ class BaseResourceActionPlugin(ActionBase):
         "controller": frozenset(
             {
                 "controller_credential",
+                "controller_credential_input_source",
                 "controller_credential_type",
                 "controller_project",
-                "credential_input_source",
                 "execution_environment",
                 "group",
                 "host",
@@ -1824,7 +1824,8 @@ class BaseResourceActionPlugin(ActionBase):
                         }
                     )
                     service = _api_version_registry().get_service_for_module(self.MODULE_NAME)
-                    if operation == "update" and self.MODULE_NAME in self._FLAT_RESULT_CHECK_MODE_UPDATE_MODULES.get(service, ()):
+                    # Only legacy present updates exposed a flat ID in check mode.
+                    if state == "present" and operation == "update" and self.MODULE_NAME in self._FLAT_RESULT_CHECK_MODE_UPDATE_MODULES.get(service, ()):
                         resource_id = getattr(resource, "id", None)
                         if resource_id is not None:
                             result["id"] = resource_id

@@ -1222,6 +1222,34 @@ def test_present_direct_id_update_omits_defaults(options, expected):
     assert (request["operation"], data["id"], data["create_objects"], audited) == ("update", 7, False, expected)
 
 
+@pytest.mark.parametrize(
+    "state,check_mode,existing,writes,expected",
+    [
+        pytest.param("exists", False, True, [], {"changed": False, "exists": True, "id": 42}, id="exists"),
+        pytest.param("present", False, False, ["create"], {"changed": True, "id": 42, "name": "unknown"}, id="create"),
+        pytest.param("present", False, True, ["update"], {"changed": True, "id": 42}, id="update"),
+        pytest.param("present", True, True, [], {"changed": True, "id": 42}, id="present-check-mode"),
+        pytest.param("enforced", True, True, [], {"changed": True}, id="enforced-check-mode"),
+    ],
+)
+def test_controller_credential_input_source_flat_result_contract(state, check_mode, existing, writes, expected):
+    """Preserve the earlier aliases for credential input source tasks."""
+    module = "controller_credential_input_source"
+    identity = {"input_field_name": "password", "target_credential": "10", "source_credential": "20"}
+    action = _make_resource_action(module, {**identity, "description": "Desired", "state": state}, check_mode)
+    manager = action._client
+    current = {**identity, "description": "Existing", "id": 42} if existing else {}
+    manager.execute.side_effect = [current, {**identity, "description": "Desired", "id": 42, "changed": True}]
+
+    with patch.object(ActionBase, "run", return_value={}), patch.object(action, "_get_or_spawn_manager", return_value=(manager, None)):
+        result = action.run()
+
+    assert not result["failed"], result
+    assert result[module]["id"] == 42
+    assert {key: value for key, value in result.items() if key != module} == {"failed": False, **expected}
+    assert [call.kwargs["operation"] for call in manager.execute.call_args_list] == ["find", *writes]
+
+
 @pytest.mark.parametrize("check_mode", [False, True])
 @pytest.mark.parametrize("description,changed", [("existing", True), ("123", True), ("", False)])
 def test_team_enforced_detects_an_omitted_reset(description, changed, check_mode):
