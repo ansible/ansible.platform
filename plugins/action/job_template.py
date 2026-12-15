@@ -144,22 +144,16 @@ class ActionModule(BaseResourceActionPlugin):
         if not jt_id:
             return result
 
-        reconcile_fields = {k: v for k, v in association_data.items() if v is not None}
-        if check_mode:
-            # Never associate/disassociate or touch survey_spec under check_mode — only
-            # report whether a change would be made.
-            if reconcile_fields or survey_spec is not None:
-                result["changed"] = True
-            return result
-
         try:
             manager = self._client
             changed = False
             for field, (lookup_endpoint, lookup_field) in _ASSOC_MAP.items():
                 desired = association_data.get(field)
-                if desired is not None and manager.manage_associations(BASE_PATH, jt_id, field, desired, lookup_endpoint, lookup_field, service=_SERVICE):
+                if desired is not None and manager.manage_associations(
+                    BASE_PATH, jt_id, field, desired, lookup_endpoint, lookup_field, service=_SERVICE, check_mode=check_mode
+                ):
                     changed = True
-            if survey_spec is not None and manager.manage_sub_resource(BASE_PATH, jt_id, "survey_spec", survey_spec):
+            if survey_spec is not None and manager.manage_sub_resource(BASE_PATH, jt_id, "survey_spec", survey_spec, check_mode=check_mode):
                 changed = True
         except Exception as exc:
             result["failed"] = True

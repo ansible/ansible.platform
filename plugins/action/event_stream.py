@@ -32,13 +32,6 @@ class ActionModule(BaseResourceActionPlugin):
 
     _LEGACY_REFERENCE_FIELDS = {"credential": "credential_name", "organization": "organization_name"}
 
-    _DEPRECATED_FIELDS = {
-        "event_stream_type": (
-            "The event_stream_type parameter is deprecated and will be removed in version 3.0.0.",
-            "3.0.0",
-        ),
-    }
-
     # credential_name and organization_name are FK fields whose values can
     # change via update.  Suppress the non-digit-name vs digit-string skip
     # in _should_update() so genuine FK changes trigger the update path.

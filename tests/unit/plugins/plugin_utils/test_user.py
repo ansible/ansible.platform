@@ -18,7 +18,6 @@ def test_numeric_authenticator_name_uses_name_prefix_and_not_id():
 
     class User:
         associated_authenticators = {"name:123": {"uid": "alice"}}
-        organizations = []
         username = "alice"
 
     result = UserTransformMixin_v1.from_ansible_data(User(), {"manager": Manager(), "operation": "create"})

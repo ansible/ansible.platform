@@ -54,7 +54,7 @@ CREATE_CONTRACTS = (
     ("controller_credential_type", "/api/controller/v2/credential_types/", {"name": "Contract Resource"}, {"name": "Contract Resource", "managed": False}),
     ("controller_project", "/api/controller/v2/projects/", {"name": "Contract Resource"}, {"name": "Contract Resource"}),
     (
-        "credential_input_source",
+        "controller_credential_input_source",
         "/api/controller/v2/credential_input_sources/",
         {"input_field_name": "password", "target_credential": "1", "source_credential": "2"},
         {"input_field_name": "password", "target_credential": 1, "source_credential": 2},
@@ -111,7 +111,7 @@ DELETE_PATHS = {
     "controller_credential": "/api/controller/v2/credentials/42/",
     "controller_credential_type": "/api/controller/v2/credential_types/42/",
     "controller_project": "/api/controller/v2/projects/42/",
-    "credential_input_source": "/api/controller/v2/credential_input_sources/42/",
+    "controller_credential_input_source": "/api/controller/v2/credential_input_sources/42/",
     "decision_environment": "/api/eda/v1/decision-environments/42/",
     "eda_controller_token": "/api/eda/v1/users/me/awx-tokens/42/",
     "eda_credential": "/api/eda/v1/eda-credentials/42/",
@@ -137,7 +137,7 @@ FIND_QUERY_PARAMETERS = {
     "controller_credential": {"name": "Contract Resource", "credential_type": 1},
     "controller_credential_type": {"name": "Contract Resource"},
     "controller_project": {"name": "Contract Resource"},
-    "credential_input_source": {"input_field_name": "password", "target_credential": 1},
+    "controller_credential_input_source": {"input_field_name": "password", "target_credential": 1},
     "decision_environment": {"name": "Contract Resource"},
     "eda_controller_token": {"name": "Contract Resource"},
     "eda_credential": {"name": "Contract Resource"},
@@ -163,7 +163,7 @@ UPDATE_CHANGE_CONTRACTS = {
     "controller_credential": ({"new_name": "Updated Contract Resource"}, {"name": "Updated Contract Resource", "credential_type": 1}),
     "controller_credential_type": ({"new_name": "Updated Contract Resource"}, {"name": "Updated Contract Resource"}),
     "controller_project": ({"new_name": "Updated Contract Resource"}, {"name": "Updated Contract Resource"}),
-    "credential_input_source": (
+    "controller_credential_input_source": (
         {"input_field_name": "updated_password"},
         {"input_field_name": "updated_password", "target_credential": 1, "source_credential": 2},
     ),

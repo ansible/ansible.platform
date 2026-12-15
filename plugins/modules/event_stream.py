@@ -55,15 +55,6 @@ options:
     aliases:
       - organization_name
 
-  event_stream_type:
-    description:
-      - Type of the event stream.
-      - This field is not necessary to create an event stream and will be ignored.
-      - B(Deprecated), will be removed in version 3.0.0.
-    type: str
-    aliases:
-      - type
-
   headers:
     description:
       - Comma separated HTTP header keys that you want to include in the event payload.

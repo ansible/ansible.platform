@@ -26,7 +26,7 @@ from .config import GatewayConfig
 from .credential_manager import get_credential_manager
 from .exceptions import APIError, AuthenticationError, format_error_response_body
 from .idempotency import canonical_json_object
-from .retry import RetryConfig, retry_on_failure
+from .retry import SINGLE_ATTEMPT_METHODS, RetryConfig, retry_on_failure
 from .types import TransformContext, build_endpoint_request
 
 logger = logging.getLogger(__name__)
@@ -269,8 +269,7 @@ class DirectHTTPClient(BaseAPIClient):
         """Send a request, applying the configured policy to eligible methods."""
         policy = retry_config if retry_config is not None else self.retry_config
         send = self._request_with_auth_recovery
-        if policy is not None and policy.max_attempts > 1 and method.upper() != "POST":
-            # HTTP status errors are already classified by the transport.
+        if policy is not None and policy.max_attempts > 1 and method.upper() not in SINGLE_ATTEMPT_METHODS:
             network_errors = (AnsibleConnectionError, ConnectionError, TimeoutError, URLError)
             send = retry_on_failure(config=policy, retryable_exceptions=network_errors)(send)
         return send(method, url, operation=operation, resource=resource, **kwargs)
@@ -776,17 +775,8 @@ class DirectHTTPClient(BaseAPIClient):
             endpoint = f"{endpoint}/"
         url = self._build_url(endpoint, query_params, service=service)
         response = self._make_request("GET", url, operation="search", resource=endpoint)
-        try:
-            response_body = response.read()
-            response_data = json.loads(response_body) if response_body else {}
-        except Exception:
-            # Callers with return_all=True (e.g. manage_associations) diff this
-            # result's "results" against desired state to decide what to
-            # associate/disassociate — silently treating a parse failure as an
-            # empty page would make that diff wrong. Fail loudly instead.
-            if return_all:
-                raise
-            response_data = {}
+        response_body = response.read()
+        response_data = json.loads(response_body) if response_body else {}
 
         if not return_all:
             return response_data
@@ -970,12 +960,25 @@ class DirectHTTPClient(BaseAPIClient):
         # Get endpoint operations from mixin
         operations = self._create_update_endpoint_operations(mixin_class, ansible_data)
         update_op = operations.get("update")
+
+        # Snapshot which fields are None after the forward transform — these are
+        # fields the user did NOT explicitly provide.  We need this before the
+        # required-field merge so we can later distinguish "restored from server"
+        # fields from "user-supplied" fields when computing fields_to_null.
+        user_unset_fields = set()
+        if update_op:
+            for field in getattr(update_op, "fields", []) or []:
+                if getattr(api_data, field, None) is None:
+                    user_unset_fields.add(field)
+
+        # Restore only fields that the endpoint requires in every PATCH.
         missing_required_fields = []
         if update_op:
+            current_dict = current_data if isinstance(current_data, dict) else {}
             for field in update_op.required_fields:
-                current_value = current_data.get(field) if current_data else None
+                current_value = current_dict.get(field) if current_data else None
                 if current_data and hasattr(mixin_class, "get_update_value_from_current_data"):
-                    current_value = mixin_class.get_update_value_from_current_data(field, current_data)
+                    current_value = mixin_class.get_update_value_from_current_data(field, current_dict)
                 if getattr(api_data, field, None) is None:
                     if current_value is None:
                         missing_required_fields.append(field)
@@ -985,10 +988,25 @@ class DirectHTTPClient(BaseAPIClient):
             missing = ", ".join(sorted(missing_required_fields))
             raise ValueError("Cannot update resource: required update field(s) unavailable from task and current resource data: %s" % missing)
 
-        fields_to_null = set()
+        # Enforced updates must clear omitted organization and credential
+        # associations after the merge restores values from the current resource.
+        fields_to_null: set = set()
+        if context.include_nulls_for_update:
+            for field in ("organization", "credential"):
+                if field in user_unset_fields and hasattr(api_data, field):
+                    setattr(api_data, field, None)
+                    fields_to_null.add(field)
+
+        # After the merge, let the mixin declare which fields must be sent as
+        # null to clear server-side values that are incompatible with the new
+        # resource state (e.g. role/team when map_type changes to is_superuser).
+        # Only fields the user did NOT explicitly provide are eligible.
         if hasattr(mixin_class, "get_fields_to_null_for_update"):
             candidate_fields = mixin_class.get_fields_to_null_for_update(api_data, context)
-            fields_to_null = {field for field in candidate_fields if getattr(api_data, field, None) is None}
+            for field in candidate_fields:
+                if field in user_unset_fields:
+                    fields_to_null.add(field)
+                    setattr(api_data, field, None)
 
         # Pre-PATCH idempotency check: compare only the fields we'd update.
         # Timestamps (modified, created, url) change on every PATCH so they
@@ -1053,7 +1071,7 @@ class DirectHTTPClient(BaseAPIClient):
         """Delete resource."""
         # Get the resource ID
         resource_id = getattr(ansible_data, "id", None)
-        if not resource_id:
+        if not resource_id or (isinstance(resource_id, str) and not str(resource_id).strip()):
             raise ValueError("Resource ID required for delete operation")
 
         # Get endpoint operations from mixin

@@ -5,7 +5,7 @@ plugin_routing:
     gateway_api:
       redirect: ansible.platform.platform_api
       deprecation:
-        removal_version: "3.0.0"
+        removal_version: "2027.0.0"
         warning_text: Use ansible.platform.platform_api instead.
 action_groups:
   aap:
@@ -51,7 +51,7 @@ action_groups:
     - controller_settings
     - job_template
     - controller_credential_type
-    - credential_input_source
+    - controller_credential_input_source
     - execution_environment
     - host
     - instance_group

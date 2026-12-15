@@ -1,0 +1,7 @@
+---
+bugfixes:
+  - >-
+    ``role_user_assignment`` - require non-empty ``object_name`` and ``object_type`` values
+    together so incomplete portable object selectors cannot be interpreted as
+    unscoped assignments
+    (ansible/ansible.platform#435).

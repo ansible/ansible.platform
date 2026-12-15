@@ -29,6 +29,7 @@ class AnsibleControllerProject:
     scm_delete_on_update: Optional[bool] = None
     scm_track_submodules: Optional[bool] = None
     scm_update_on_launch: Optional[bool] = None
+    galaxy_update_on_launch: Optional[bool] = None
     scm_update_cache_timeout: Optional[int] = None
     allow_override: Optional[bool] = None
     timeout: Optional[int] = None

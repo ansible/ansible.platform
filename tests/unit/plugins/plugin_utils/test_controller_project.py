@@ -17,6 +17,7 @@ if _COLLECTIONS_PARENT not in sys.path:
 from ansible_collections.ansible.platform.plugins.plugin_utils.ansible_models.controller_project import AnsibleControllerProject  # noqa: E402
 from ansible_collections.ansible.platform.plugins.plugin_utils.api.controller.v2.controller_project import ControllerProjectTransformMixin_v2  # noqa: E402
 from ansible_collections.ansible.platform.plugins.plugin_utils.platform.exceptions import ResourceNotFoundError  # noqa: E402
+from ansible_collections.ansible.platform.plugins.plugin_utils.platform.types import build_endpoint_request  # noqa: E402
 
 
 class TestControllerProjectTransform(unittest.TestCase):
@@ -53,6 +54,30 @@ class TestControllerProjectTransform(unittest.TestCase):
         self.assertIsNone(api.organization)
         self.assertIsNone(api.scm_type)
         self.assertIsNone(api.credential)
+
+    def test_galaxy_update_on_launch_in_create_and_update_payloads(self):
+        transform = ControllerProjectTransformMixin_v2
+        operations = transform.get_endpoint_operations()
+        for operation in ("create", "update"):
+            for enabled in (True, False, None):
+                with self.subTest(operation=operation, enabled=enabled):
+                    project = AnsibleControllerProject(name="proj", galaxy_update_on_launch=enabled)
+                    api_data = transform.from_ansible_data(project, {"operation": operation})
+                    _request_path, payload = build_endpoint_request(operations[operation], api_data, path_values={"id": 42})
+                    if enabled is None:
+                        self.assertNotIn("galaxy_update_on_launch", payload)
+                    else:
+                        self.assertIs(payload["galaxy_update_on_launch"], enabled)
+
+    def test_galaxy_update_on_launch_readback(self):
+        for api_fields, expected in (
+            ({"galaxy_update_on_launch": True}, True),
+            ({"galaxy_update_on_launch": False}, False),
+            ({}, None),
+        ):
+            with self.subTest(api_fields=api_fields):
+                project = ControllerProjectTransformMixin_v2.from_api({"name": "proj", **api_fields}, {})
+                self.assertIs(project.galaxy_update_on_launch, expected)
 
     def test_org_lookup_uses_controller_service(self):
         mock_manager = MagicMock()

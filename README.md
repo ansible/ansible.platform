@@ -4,23 +4,21 @@ The `ansible.platform` collection centralizes resource management for Ansible Au
 Platform Gateway, Automation Controller, and Event-Driven Ansible (EDA).
 
 See the [development module inventory](docs/README.md#collection-scope-and-module-inventory)
-and [unreleased changes](CHANGELOG.rst#unreleased) for work since the documented releases.
+and the [collection changelog](CHANGELOG.rst).
 
-## Changelog for v2.7.20260313
+## Collection versioning
 
-* Added OIDC User Identity support for Ansible Automation Platform Gateway
-* New modules: feature_flag, ca_certificates, role_team_assignment, role_definition
-* Add request_timeout_seconds and idle_timeout_seconds to route modules
-* Add enable_mtls attribute to route module for mutual TLS support
-* Add associated_authenticators parameter to users module
-* Add Gateway UI plugin Route Collection Module
-* Enhanced organization association logic and auditor user support
-* Multiple bug fixes for role assignment, object deletion, and URL handling
-* Deprecated authenticator_uid and authenticators fields
+New collection releases use `YYYY.M.TIMESTAMP`. `YYYY.M` identifies the
+release epoch, and `TIMESTAMP` is the Unix timestamp in seconds. For example,
+`2026.12.1796638593` belongs to the `2026.12` epoch. The collection and
+Ansible Automation Platform (AAP) have separate version numbers. See the
+[collection release process](docs/15-release-process.md).
 
 ## Upgrading to AAP 2.7?
 
-Ensure you are on `ansible.platform >= 2.7.x` before upgrading. Connection variables have changed — replace `controller_host` with `aap_hostname` pointing to your gateway URL.
+Before upgrading, confirm that your collection release supports AAP 2.7.
+When migrating playbooks that use `controller_host`, set `aap_hostname`
+to your Gateway URL.
 
 See the [AAP 2.7 documentation](https://docs.redhat.com/en/documentation/red_hat_ansible_automation_platform/2.7) for the full upgrade guide.
 
@@ -90,10 +88,11 @@ To upgrade the collection to the latest available version, run the following com
 ansible-galaxy collection install ansible.platform --upgrade
 ```
 
-You can also install a specific version of the collection, for example, if you need to downgrade when something is broken in the latest version (please report an issue in this repository). Use the following syntax to install version 2.5.0:
+You can also install a specific version to downgrade if the latest version
+causes a problem. Please report any issues in this repository. For example:
 
 ```
-ansible-galaxy collection install ansible.platform:==2.5.0
+ansible-galaxy collection install ansible.platform:==2026.12.1796638593
 ```
 
 See [using Ansible collections](https://docs.ansible.com/ansible/devel/user_guide/collections_using.html) for more details.

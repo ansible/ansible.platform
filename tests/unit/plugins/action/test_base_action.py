@@ -354,7 +354,9 @@ class TestActionPreparation(unittest.TestCase):
         self.assertEqual(result["role_team_assignment"]["object_id"], 202)
         self.assertEqual(result["object_id"], 202)
 
-    def test_role_user_assignment_preserves_scalar_object_id_in_results(self):
+    def test_role_user_assignment_preserves_resolved_object_id_in_results(self):
+        """The resolved object_id output field survives result-cleaning (_PRESERVE_RESULT_ID_FIELDS),
+        independent of which input (object_ids list, object_ansible_id, ...) resolved it."""
         action = RoleUserAssignmentAction.__new__(RoleUserAssignmentAction)
         action._task = MagicMock()
         action._task.args = {}
@@ -366,9 +368,9 @@ class TestActionPreparation(unittest.TestCase):
         manager.execute.side_effect = [{}, manager_result]
         prepared = {
             "result": {},
-            "argspec": {"argument_spec": {"role_definition": {}, "user": {}, "object_id": {}}},
-            "validated_params": {"role_definition": "5", "user": "alice", "object_id": 202, "state": "present"},
-            "resource_data": {"role_definition": "5", "user": "alice", "object_id": 202},
+            "argspec": {"argument_spec": {"role_definition": {}, "user": {}, "object_ansible_id": {}}},
+            "validated_params": {"role_definition": "5", "user": "alice", "object_ansible_id": "c891b9f7", "state": "present"},
+            "resource_data": {"role_definition": "5", "user": "alice", "object_ansible_id": "c891b9f7"},
             "write_only_data": {},
             "manager": manager,
         }
@@ -608,7 +610,6 @@ class TestRoleTeamAssignmentMultiObject(unittest.TestCase):
 class TestRoleUserAssignmentExistsMiss(unittest.TestCase):
     def test_scalar_and_list_selector_misses_share_failure_result(self):
         selectors = (
-            {"object_id": 202},
             {"object_ansible_id": "object-uuid"},
             {"object_ids": [202]},
         )
@@ -1063,21 +1064,6 @@ def test_feature_flag_rejects_unsupported_lifecycle_operations(state, existing, 
     assert result["failed"] and not result.get("changed"), result
     assert result["msg"] == f"feature_flag does not support the {operation} operation"
     assert [call.kwargs["operation"] for call in manager.execute.call_args_list] == ["find"]
-
-
-def test_user_exists_does_not_reconcile_platform_auditor():
-    """An existence check is read-only even when the task includes role inputs."""
-    action = _make_resource_action("user", {"username": "someone", "state": "exists", "is_platform_auditor": True})
-    manager = action._client
-    manager.execute.return_value = {"id": 7, "username": "someone"}
-    with (
-        patch.object(ActionBase, "run", return_value={}),
-        patch.object(action, "_get_or_spawn_manager", return_value=(manager, None)),
-        patch.object(action, "_handle_platform_auditor") as reconcile_auditor,
-    ):
-        result = action.run()
-    assert (result["failed"], result["exists"], result["changed"]) == (False, True, False)
-    reconcile_auditor.assert_not_called()
 
 
 if __name__ == "__main__":

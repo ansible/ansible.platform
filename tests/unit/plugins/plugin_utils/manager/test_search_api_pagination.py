@@ -98,6 +98,14 @@ class TestSearchApiPagination(unittest.TestCase):
             with self.assertRaises(ValueError):
                 self.svc.search_api("job_templates", return_all=True, max_objects=2)
 
+    def test_json_parse_failure_raises_when_return_all(self):
+        """return_all=True must propagate parse errors instead of silently returning empty."""
+        bad_resp = MagicMock()
+        bad_resp.json.side_effect = ValueError("bad json")
+        with patch.object(self.svc, "_make_request", return_value=bad_resp):
+            with self.assertRaises(ValueError):
+                self.svc.search_api("job_templates", return_all=True, max_objects=100)
+
     def test_non_list_payload_passes_through_untouched(self):
         """Detail endpoints (no 'results'/'data') are returned as-is even with return_all=True."""
         detail = {"setting": "value", "nested": {"a": 1}}

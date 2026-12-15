@@ -99,6 +99,12 @@ options:
       - Perform an update to the local repository before launching a job with this project.
     type: bool
 
+  galaxy_update_on_launch:
+    description:
+      - Bypass the Galaxy response cache when installing collections during project sync.
+      - Applies to C(collections/requirements.yml) on Controller versions that expose this setting.
+    type: bool
+
   scm_update_cache_timeout:
     description:
       - Cache timeout to cache prior project syncs for a certain number of seconds.

@@ -66,23 +66,6 @@
         that:
           - unchanged_service_key is not changed
 
-    - name: Warn and ignore deprecated service key creation fields
-      ansible.platform.service_key:
-        name: "{{ test_service_key_name }}"
-        is_active: true
-        service_cluster: gateway
-        secret: ignored-secret
-        secret_length: 32
-        mark_previous_inactive: true
-        algorithm: HS256
-      register: deprecated_service_key_fields
-
-    - name: Assert deprecated creation fields are ignored
-      ansible.builtin.assert:
-        that:
-          - deprecated_service_key_fields is not changed
-          - deprecated_service_key_fields.deprecations | length == 5
-
     - name: Verify check mode detects a service key update
       ansible.platform.service_key:
         name: "{{ test_service_key_name }}"
