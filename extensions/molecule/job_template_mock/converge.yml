@@ -77,12 +77,19 @@
       ansible.builtin.assert:
         that: reapplied is not changed
 
+    - name: Import job template with legacy credential fields
+      ansible.builtin.include_role:
+        name: ansible.platform.import
+      vars:
+        import_controller_assets:
+          job_templates:
+            - name: "{{ template_name }}"
+              credential: Mock Credential
+              vault_credential: Mock Vault Credential
+
     - name: Set associations across a paginated label list
       ansible.platform.job_template:
         name: "{{ template_name }}"
-        credentials:
-          - Mock Credential
-          - Mock Vault Credential
         labels:
           - Mock Label 1
           - Mock Label 2
