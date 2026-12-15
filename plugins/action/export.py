@@ -266,6 +266,7 @@ RESOURCE_FIELDS_TO_SKIP = {
     "authenticators": frozenset({"slug"}),
     "credentials": frozenset({"cloud", "kind", "kubernetes"}),
     "instance_groups": frozenset({"policy_instance_list", "instances"}),
+    "job_templates": frozenset({"credential", "vault_credential"}),
     "users": frozenset({"authenticator_uid", "authenticators", "organization_ids", "is_platform_auditor"}),
 }
 
