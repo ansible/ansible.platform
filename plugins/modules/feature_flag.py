@@ -72,15 +72,24 @@ EXAMPLES = """
 """
 
 RETURN = """
+feature_flag:
+  description:
+    - The feature flag resource.
+    - Flat top-level aliases for C(id), C(name), and C(value) on successful updates
+      are deprecated in collection version 2026.12 and will be removed in the
+      next major collection series. Use C(result.feature_flag) to read these values.
+  returned: success
+  type: dict
+
 id:
   description: The unique ID of the feature flag.
-  returned: always
+  returned: on successful updates
   type: int
   sample: 1
 
 name:
   description: The name of the feature flag.
-  returned: always
+  returned: on successful updates
   type: str
   sample: FEATURE_EXAMPLE_ENABLED
 
@@ -98,7 +107,7 @@ condition:
 
 value:
   description: The current value of the feature flag.
-  returned: always
+  returned: on successful updates
   type: str
   sample: True
 

@@ -3,25 +3,19 @@
 # Flat-result compatibility checks for Gateway modules
 # ---------------------------------------------------------------------------
 # PURPOSE:
-#   Preserve flat result keys that the Gateway modules exposed before their
-#   action-plugin rewrite. The aliases are path-specific: create
-#   results sometimes exposed a name alongside id, while lookup and update
-#   results generally exposed only id.
-#
-#   The nested module result is the full supported resource representation.
-#   These checks cover only flat aliases confirmed in the earlier Gateway
-#   module implementation; resource fields such as description remain nested.
+#   Preserve the flat resource fields returned by Gateway writes in stable-2.7.
+#   Lookups and custom action paths have their own result contracts.
 #
 #   Flat aliases are deprecated in 2026.12 and planned for removal in the next
 #   major version series.
 #
 # COVERAGE:
-#   - organization: create id/name; exists/update id
-#   - authenticator: create id/name
-#   - user: create id/name/username; update id
-#   - team and role_definition: create id/name
-#   - role_user_assignment: create id/name/summary_fields when returned
-#   - role_team_assignment: assignment_objects path returns assignments
+#   - organization: create id/name/description; exists id
+#   - authenticator: create id/name/slug/type/enabled/configuration
+#   - user: create and update profile fields alongside identity fields
+#   - team and role_definition: create resource fields alongside id/name
+#   - role_user_assignment: create id/summary_fields when returned
+#   - role_team_assignment: assignment_objects returns the first assignment flat
 #   - application: id/name plus client_id/client_secret when returned
 #   - token: no flat-result compatibility aliases; token data is also exposed
 #     through the documented ansible_facts.aap_token value
@@ -54,7 +48,7 @@
   block:
 
     # ==========================================================================
-    # 1. ORGANIZATION — create exposes flat id/name; other fields stay nested
+    # 1. ORGANIZATION — create returns flat id/name/description
     # ==========================================================================
 
     - name: "[org] Create organization"
@@ -81,12 +75,11 @@
           - org.name == bc_org_name
         fail_msg: "REGRESSION: org.name not available as flat key"
 
-    - name: "[org] Assert description remains nested"
+    - name: "[org] Assert description is available at both paths"
       ansible.builtin.assert:
         that:
           - org.organization.description == "Flat-result compatibility regression org"
-          - "'description' not in org"
-        fail_msg: "Organization description should be nested only"
+          - org.description == org.organization.description
 
     - name: "[org] Assert nested resource fields are available"
       ansible.builtin.assert:
@@ -112,6 +105,7 @@
           - org_exists.exists
           - org_exists.id == org.id
           - "'name' not in org_exists"
+          - "'description' not in org_exists"
           - org_exists.organization.name == bc_org_name
 
     - name: "[org] Assert flat key: org2.id is defined"
@@ -128,12 +122,16 @@
         state: present
       register: org_idem
 
-    - name: "[org] Assert idempotent re-create did not change"
+    - name: "[org] Assert idempotent re-create returns the nested resource"
       ansible.builtin.assert:
-        that: org_idem is not changed
+        that:
+          - org_idem is not changed
+          - org_idem.organization.id == org.id
+          - "'id' not in org_idem"
+          - "'description' not in org_idem"
 
     # ==========================================================================
-    # 2. AUTHENTICATOR — create exposes flat id/name only
+    # 2. AUTHENTICATOR — create exposes flat resource fields
     # ==========================================================================
 
     - name: "[auth] Create authenticator"
@@ -162,16 +160,18 @@
           - auth.name == bc_auth_name
         fail_msg: "REGRESSION: auth.name flat key missing"
 
-    - name: "[auth] Assert slug and enabled remain nested"
+    - name: "[auth] Assert flat authenticator fields match the nested fields"
       ansible.builtin.assert:
         that:
           - auth.authenticator.slug == bc_auth_slug
           - auth.authenticator.enabled
-          - "'slug' not in auth"
-          - "'enabled' not in auth"
+          - auth.slug == auth.authenticator.slug
+          - auth.enabled == auth.authenticator.enabled
+          - auth.type == auth.authenticator.type
+          - auth.configuration == auth.authenticator.configuration
 
     # ==========================================================================
-    # 3. USER — create exposes id/name/username; profile fields remain nested
+    # 3. USER — create and update expose flat profile fields
     # ==========================================================================
 
     - name: "[user] Create user"
@@ -202,13 +202,14 @@
           - joe.name == bc_user_name
         fail_msg: "REGRESSION: joe.username flat key missing"
 
-    - name: "[user] Assert profile fields remain nested"
+    - name: "[user] Assert flat profile fields match the nested fields"
       ansible.builtin.assert:
         that:
           - joe.user.first_name == "BackCompat"
           - joe.user.last_name == "Test"
-          - "'first_name' not in joe"
-          - "'last_name' not in joe"
+          - joe.first_name == joe.user.first_name
+          - joe.last_name == joe.user.last_name
+          - joe.email == joe.user.email
 
     - name: "[user] Assert nested resource is available"
       ansible.builtin.assert:
@@ -228,15 +229,15 @@
       ansible.builtin.assert:
         that: joe_updated is changed
 
-    - name: "[user] Assert update result keeps the field nested"
+    - name: "[user] Assert update returns first_name at both paths"
       ansible.builtin.assert:
         that:
           - joe_updated.id == joe.id
           - joe_updated.user.first_name == "BackCompatUpdated"
-          - "'first_name' not in joe_updated"
+          - joe_updated.first_name == joe_updated.user.first_name
 
     # ==========================================================================
-    # 4. TEAM — create exposes flat id/name; organization remains nested
+    # 4. TEAM — create exposes flat id/name/organization
     # ==========================================================================
 
     - name: "[team] Create team"
@@ -262,11 +263,11 @@
         that:
           - team1.name == bc_team_name
           - team1.team.organization == org.name
-          - "'organization' not in team1"
+          - team1.organization == team1.team.organization
         fail_msg: "REGRESSION: team1.name flat key missing"
 
     # ==========================================================================
-    # 5. ROLE DEFINITION — create exposes flat id/name only
+    # 5. ROLE DEFINITION — create exposes flat resource fields
     # ==========================================================================
 
     - name: "[role_def] Create role definition"
@@ -296,16 +297,16 @@
           - custom_role.name == bc_role_name
         fail_msg: "REGRESSION: custom_role.name flat key missing"
 
-    - name: "[role_def] Assert description and content_type remain nested"
+    - name: "[role_def] Assert flat description and content_type match the nested fields"
       ansible.builtin.assert:
         that:
           - custom_role.role_definition.description == "Flat-result compatibility regression role"
           - custom_role.role_definition.content_type == "shared.organization"
-          - "'description' not in custom_role"
-          - "'content_type' not in custom_role"
+          - custom_role.description == custom_role.role_definition.description
+          - custom_role.content_type == custom_role.role_definition.content_type
 
     # ==========================================================================
-    # 6. ROLE TEAM ASSIGNMENT — assignment_objects returns an assignments list
+    # 6. ROLE TEAM ASSIGNMENT — first assignment aliases and the assignments list
     # ==========================================================================
 
     - name: "[rta] Assign custom role to team on org"
@@ -321,13 +322,17 @@
       ansible.builtin.assert:
         that: rta is changed
 
-    - name: "[rta] Assert assignment list is returned without flat resource fields"
+    - name: "[rta] Assert first assignment is returned at both paths"
       ansible.builtin.assert:
         that:
-          - rta.assignments | length == 1
-          - "'id' not in rta"
-          - "'role_definition' not in rta"
-          - "'team' not in rta"
+          - rta.assignments == [rta.role_team_assignment]
+          - rta.id == rta.role_team_assignment.id
+          - rta.role_definition == custom_role.name
+          - rta.team == team1.name
+          - rta.object_id | string == org.id | string
+          - rta.object_name == org.name
+          - rta.object_type == 'organizations'
+          - "'organization' not in rta"
 
     - name: "[rta] Idempotent re-assign"
       ansible.platform.role_team_assignment:
@@ -338,9 +343,11 @@
             type: "organizations"
       register: rta_idem
 
-    - name: "[rta] Assert idempotent re-assign did not change"
+    - name: "[rta] Assert idempotent re-assign still returns the flat ID"
       ansible.builtin.assert:
-        that: rta_idem is not changed
+        that:
+          - rta_idem is not changed
+          - rta_idem.id == rta.id
 
     # ==========================================================================
     # 7. ROLE USER ASSIGNMENT — create exposes id; lookup inputs stay nested
@@ -363,13 +370,14 @@
         that:
           - rua.id is defined
           - rua.id | int > 0
+          - "'name' not in rua"
           - "'object_id' not in rua"
           - "'role_definition' not in rua"
           - "'user' not in rua"
         fail_msg: "REGRESSION: rua.id flat key missing (role_user_assignment)"
 
     # ==========================================================================
-    # 8. APPLICATION — id/name/client_id aliases; grant type remains nested
+    # 8. APPLICATION — flat resource fields alongside client_id
     # ==========================================================================
 
     - name: "[app] Create application"
@@ -404,7 +412,7 @@
           - app.client_id is defined
           - app.client_id | length > 0
           - app.application.authorization_grant_type == "password"
-          - "'authorization_grant_type' not in app"
+          - app.authorization_grant_type == app.application.authorization_grant_type
         fail_msg: "REGRESSION: app.client_id flat key missing"
 
     # ==========================================================================

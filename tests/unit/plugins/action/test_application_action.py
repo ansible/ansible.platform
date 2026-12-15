@@ -7,7 +7,7 @@ from ansible_collections.ansible.platform.plugins.action.application import Acti
 
 
 class TestApplicationActionOutput(unittest.TestCase):
-    def test_unchanged_result_keeps_historical_application_aliases(self):
+    def test_unchanged_result_keeps_application_fields_nested(self):
         for state in ("present", "enforced"):
             with self.subTest(state=state):
                 action = ActionModule.__new__(ActionModule)
@@ -44,9 +44,7 @@ class TestApplicationActionOutput(unittest.TestCase):
 
                 redirect_uris = ["https://one.example/callback?scope=read,write", "https://two.example/callback"]
                 post_logout_uris = ["https://one.example/logout?state=a,b", "https://two.example/logout"]
-                expected_flat_fields = {"id": 7, "client_id": "client-123"} if state == "present" else {}
                 expected_result = {
-                    **expected_flat_fields,
                     "changed": False,
                     "failed": False,
                     "application": {

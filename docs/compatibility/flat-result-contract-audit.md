@@ -1,14 +1,15 @@
 # Flat Result Contract Audit
 
 This inventory records which resource fields remain at the result's top level
-during the 2026.12 deprecation period, based on behavior in the source module
-implementations before they were rewritten as action plugins. The nested
-resource key remains the preferred interface.
+during the 2026.12 deprecation period, based on shipped Gateway action plugins
+and the source implementations used for the Controller and EDA migrations.
+Use the nested resource key in playbooks.
 
 The source snapshots reviewed were:
 
-- Gateway: `ansible.platform` `stable-2.6`, commit
-  `532cd8d6d4298ccdb0632e2bb7dfc508bcd24cb0`.
+- Gateway writes and no-op results: `ansible.platform` `v2.7.20260930` on `stable-2.7`,
+  `plugins/action/base_action.py`. The original helper aliases were audited
+  against `stable-2.6`, commit `532cd8d6d4298ccdb0632e2bb7dfc508bcd24cb0`.
 - Controller: AWX collection commit
   `72a1922a9cdc7c877c91d2e97d0c53ed34b437f4`.
 - EDA: `ansible.eda` snapshot
@@ -16,12 +17,14 @@ The source snapshots reviewed were:
 
 ## Gateway resources
 
-For the standard Gateway `AAPObject` modules, the earlier module helper emitted:
+For the standard Gateway resources, the retained aliases depend on the operation:
 
 - `state: exists`: top-level `id` only.
-- Successful create: top-level `id` and `name`; it also copied the matching
-  identity field (`username`, `identifier`, or `hostname`) when present.
-- Present update or no-op: top-level `id` only.
+- Successful create or update, including writes triggered by `state: enforced`:
+  top-level `id` and the shipped writable resource fields returned by the
+  formatter, such as `description`, `first_name`, or `configuration`. This
+  includes the legacy create `name` alias when the response has an identity field.
+- Present with no update needed: the resource is nested, including its `id`.
 - Successful real delete: top-level `id`.
 - Check-mode update: top-level `id`; check-mode create and delete did not add
   one.
@@ -34,32 +37,36 @@ This applies to `application`, `authenticator`, `authenticator_map`,
 There are several additional Gateway return details:
 
 - `application` copied `client_id` and `client_secret` into the flat result
-  when those fields were present in the API response on a present operation.
+  when those fields were present in a successful write response.
 - `service_key` requested `secret` as an extra flat output field; it is only
   returned if the API response contains it. These fields have no equivalent
   nested input-safe key, so they are recorded as flat-only outputs, not aliases
   to remove under this deprecation.
-- `authenticator_user` and `role_user_assignment` used custom helper paths.
-  A newly created assignment could return `id`, a fallback `name`, and
-  `summary_fields`. The role-user path did not add those fields when the
+- `authenticator_user` and `role_user_assignment` retain `id` and
+  `summary_fields` on create when returned.
+  `authenticator_user` also uses the generic write result in `stable-2.7`.
+  The role-user path did not add those fields when the
   assignment already existed. `role_user_assignment` does not expose an ID for
   `state: exists`.
-- `role_team_assignment` uses a custom `assignments` list when
-  `assignment_objects` is supplied; those entries do not create resource
-  aliases at the result root. The single/global path in the earlier module called
-  `create_if_needed()` without auto-exiting: a successful create could return
-  `id`, fallback `name`, and `summary_fields`; unchanged and `state: exists`
-  paths did not add those flat fields.
+- When `role_team_assignment` receives `assignment_objects`, `stable-2.7`
+  returned the first matching or created assignment's fields at the result
+  root. Those aliases remain available during deprecation, including on
+  unchanged, successful exists, and delete results. The `assignments` list
+  contains all returned assignments. On the single/global path, a successful
+  create can return `id` and `summary_fields`, plus `name` if the response
+  has an identity field. The unchanged and `state: exists` paths omit those
+  aliases.
 - `settings` has a custom settings result, and `token` returns its token under
   `ansible_facts`; neither follows the resource alias contract above.
-- `feature_flag` did not exist in the earlier Gateway module set and has
-  no flat-result compatibility aliases.
+- `feature_flag` uses the `stable-2.7` write path for updates. It retains
+  `id`, `name`, and `value` at the top level of successful update results.
 
 ## Controller resources
 
 The common AWX helper returned top-level `id` for successful create, update,
-unchanged, and delete paths. Successful creates also returned `name`. Its
-`state: exists` implementation returned only `id` for these modules:
+unchanged, and delete paths. Create results retain `name` when the response
+has an identity field. For `state: exists`, the helper returned only `id`
+for these modules:
 
 - `controller_credential`
 - `controller_credential_type`

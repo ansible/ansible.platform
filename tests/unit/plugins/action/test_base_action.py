@@ -366,7 +366,7 @@ class TestActionPreparation(unittest.TestCase):
                 action._flat_result_compat_fields(controller_user_result, "create"),
                 {"id": 42, "name": "alice", "username": "alice"},
             )
-            self.assertEqual(action._flat_result_compat_fields(result_data, "unchanged"), {"id": 42})
+            self.assertEqual(action._flat_result_compat_fields(result_data, "unchanged"), {})
 
         action.MODULE_NAME = "eda_credential"
         with patch.object(APIVersionRegistry, "get_service_for_module", return_value="eda"):
@@ -385,7 +385,7 @@ class TestActionPreparation(unittest.TestCase):
         with patch.object(APIVersionRegistry, "get_service_for_module", return_value="gateway"):
             self.assertEqual(
                 action._flat_result_compat_fields(assignment_result, "create"),
-                {"id": 52, "name": "unknown", "summary_fields": assignment_result["summary_fields"]},
+                {"id": 52, "summary_fields": assignment_result["summary_fields"]},
             )
             self.assertEqual(action._flat_result_compat_fields(assignment_result, "unchanged"), {})
 
@@ -394,7 +394,7 @@ class TestActionPreparation(unittest.TestCase):
         with patch.object(APIVersionRegistry, "get_service_for_module", return_value="gateway"):
             self.assertEqual(
                 action._flat_result_compat_fields(assignment_result, "create"),
-                {"id": 52, "name": "unknown", "summary_fields": assignment_result["summary_fields"]},
+                {"id": 52, "summary_fields": assignment_result["summary_fields"]},
             )
             self.assertEqual(action._flat_result_compat_fields(assignment_result, "update"), {})
 
@@ -402,7 +402,7 @@ class TestActionPreparation(unittest.TestCase):
         with patch.object(APIVersionRegistry, "get_service_for_module", return_value="gateway"):
             self.assertEqual(
                 action._flat_result_compat_fields(assignment_result, "create"),
-                {"id": 52, "name": "unknown", "summary_fields": assignment_result["summary_fields"]},
+                {"id": 52, "summary_fields": assignment_result["summary_fields"]},
             )
             self.assertEqual(action._flat_result_compat_fields(assignment_result, "update"), {})
 
@@ -559,7 +559,6 @@ class TestActionPreparation(unittest.TestCase):
             "failed": False,
             "role_user_assignment": expected_assignment,
             "id": 52,
-            "name": "unknown",
             "summary_fields": {"user": {"id": 7}},
         }
         self.assertEqual(result, expected_result)
@@ -786,31 +785,6 @@ class TestRoleTeamAssignmentMultiObject(unittest.TestCase):
             ["role_team_assignment", "role_team_assignment"],
         )
 
-    def test_single_assignment_returns_assignments_without_flat_resource_aliases(self):
-        assignment_objects = [{"object_id": 202}]
-        action, prepared = self._action(assignment_objects, MagicMock())
-        prepared["validated_params"]["state"] = "present"
-
-        def execute(**kwargs):
-            if kwargs["operation"] == "find":
-                return {}
-            return {"id": 11, "object_id": "202", "role_definition": "404", "team": "7"}
-
-        prepared["manager"].execute.side_effect = execute
-        with patch.object(ActionBase, "run", return_value={}):
-            with patch.object(action, "_validate_action_input", return_value=SimpleNamespace(validated_params=prepared["validated_params"])):
-                with patch.object(action, "_get_or_spawn_manager", return_value=(prepared["manager"], None)):
-                    result = action.run(task_vars={})
-
-        assignment = {"id": 11, "object_id": "202", "role_definition": "404", "team": "7"}
-        expected_result = {
-            "changed": True,
-            "failed": False,
-            "role_team_assignment": assignment,
-            "assignments": [assignment],
-        }
-        self.assertEqual(result, expected_result)
-
     def test_name_type_selector_preserves_role_lookup_errors(self):
         assignment_objects = [{"name": "target", "type": "organizations"}]
         action, prepared = self._action(assignment_objects, MagicMock())
@@ -1012,6 +986,52 @@ def _make_resource_action(module, args=None, check_mode=False):
     action._display.verbosity = 0
     action._client = MagicMock()
     return action
+
+
+@pytest.mark.parametrize(
+    "state,check_mode,lookups,changed,expected_ids",
+    [
+        pytest.param("present", False, [None], True, [11], id="create"),
+        pytest.param("present", False, [11, None], True, [11, 12], id="existing-first"),
+        pytest.param("present", False, [11], False, [11], id="already-present"),
+        pytest.param("exists", False, [11], False, [11], id="exists"),
+        pytest.param("absent", False, [11], True, [11], id="delete"),
+        pytest.param("absent", False, [None], False, [], id="already-absent"),
+        pytest.param("present", True, [None], True, [None], id="check-mode-create"),
+    ],
+)
+def test_role_team_assignment_keeps_flat_fields_from_first_assignment(state, check_mode, lookups, changed, expected_ids):
+    """Keep the shipped aliases from the first assignment with the full list."""
+    module = "role_team_assignment"
+    inputs = {"role_definition": "404", "team": "7"}
+    object_ids = [str(202 + index) for index in range(len(lookups))]
+    action = _make_resource_action(module, {**inputs, "state": state, "assignment_objects": [{"object_id": key} for key in object_ids]}, check_mode)
+    manager = action._client
+
+    def execute(operation, module_name, ansible_data):
+        if operation == "delete":
+            return {}
+        object_id = ansible_data["object_id"]
+        index = object_ids.index(object_id)
+        assignment_id = lookups[index] if operation == "find" else 11 + index
+        if assignment_id is None:
+            return {}
+        return {**inputs, "id": assignment_id, "object_id": object_id, "organization": None, "url": f"/assignments/{assignment_id}/"}
+
+    manager.execute.side_effect = execute
+    with patch.object(ActionBase, "run", return_value={}), patch.object(action, "_get_or_spawn_manager", return_value=(manager, None)):
+        result = action.run()
+
+    assignments = [{**inputs, "id": assignment_id, "object_id": key} for key, assignment_id in zip(object_ids, expected_ids)]
+    expected_flat = assignments[0].copy() if assignments and expected_ids[0] is not None else {}
+    for assignment in assignments:
+        if assignment["id"] is not None:
+            assignment["organization"] = None
+    primary = assignments[0].copy() if assignments else {}
+    if state == "exists":
+        primary["exists"] = True
+        expected_flat["exists"] = True
+    assert result == {"changed": changed, "failed": False, module: primary, "assignments": assignments, **expected_flat}
 
 
 @pytest.mark.parametrize(
@@ -1223,10 +1243,71 @@ def test_present_direct_id_update_omits_defaults(options, expected):
 
 
 @pytest.mark.parametrize(
+    "module,inputs,resource,existing,state,nested_only",
+    [
+        pytest.param(
+            "organization",
+            {"name": "Engineering", "description": "New organization"},
+            {"id": 42, "name": "Engineering", "description": "New organization", "max_hosts": 100},
+            {},
+            "present",
+            {"max_hosts"},
+            id="organization-create",
+        ),
+        pytest.param(
+            "user",
+            {"username": "alice", "first_name": "Alice"},
+            {"id": 42, "username": "alice", "first_name": "Alice", "last_name": "Smith", "email": "alice@example.com"},
+            {"id": 42, "username": "alice", "first_name": "Al"},
+            "present",
+            set(),
+            id="user-update",
+        ),
+        pytest.param(
+            "authenticator",
+            {"name": "Local", "type": "ansible_base.authentication.authenticator_plugins.local"},
+            {
+                "id": 42,
+                "name": "Local",
+                "slug": "local",
+                "type": "ansible_base.authentication.authenticator_plugins.local",
+                "enabled": False,
+                "configuration": {},
+            },
+            {},
+            "present",
+            set(),
+            id="authenticator-create",
+        ),
+        pytest.param(
+            "feature_flag",
+            {"name": "FEATURE_EXAMPLE_ENABLED", "value": "True"},
+            {"id": 42, "name": "FEATURE_EXAMPLE_ENABLED", "value": "True"},
+            {"id": 42, "name": "FEATURE_EXAMPLE_ENABLED", "value": "False"},
+            "enforced",
+            set(),
+            id="feature-flag-enforced-update",
+        ),
+    ],
+)
+def test_gateway_write_preserves_shipped_flat_resource_fields(module, inputs, resource, existing, state, nested_only):
+    """Return the shipped write aliases alongside the nested resource."""
+    action = _make_resource_action(module, {**inputs, "state": state})
+    manager = action._client
+    manager.execute.side_effect = [existing, {**resource, "changed": True, "url": "/resource/42/", "summary_fields": {}}]
+
+    with patch.object(ActionBase, "run", return_value={}), patch.object(action, "_get_or_spawn_manager", return_value=(manager, None)):
+        result = action.run()
+
+    expected_flat = {key: value for key, value in resource.items() if key not in nested_only}
+    assert result == {"changed": True, "failed": False, module: resource, **expected_flat}
+
+
+@pytest.mark.parametrize(
     "state,check_mode,existing,writes,expected",
     [
         pytest.param("exists", False, True, [], {"changed": False, "exists": True, "id": 42}, id="exists"),
-        pytest.param("present", False, False, ["create"], {"changed": True, "id": 42, "name": "unknown"}, id="create"),
+        pytest.param("present", False, False, ["create"], {"changed": True, "id": 42}, id="create"),
         pytest.param("present", False, True, ["update"], {"changed": True, "id": 42}, id="update"),
         pytest.param("present", True, True, [], {"changed": True, "id": 42}, id="present-check-mode"),
         pytest.param("enforced", True, True, [], {"changed": True}, id="enforced-check-mode"),

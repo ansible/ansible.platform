@@ -264,8 +264,8 @@ class BaseResourceActionPlugin(ActionBase):
 
     # Modules whose earlier implementations returned flat resource results. These are
     # intentionally module-specific: service membership alone does not prove a
-    # historical return contract (for example, feature_flag is a new Gateway
-    # resource, while Controller and EDA also contain action-only modules).
+    # historical return contract. Gateway write results also have aliases from
+    # the shipped stable-2.7 action plugin, listed separately below.
     _FLAT_RESULT_COMPAT_MODULES = {
         "gateway": frozenset(
             {
@@ -321,6 +321,10 @@ class BaseResourceActionPlugin(ActionBase):
             }
         ),
     }
+
+    # stable-2.7 spread the formatted resource fields on successful Gateway writes.
+    # Role assignments used custom result builders, including for single assignments.
+    _FLAT_RESULT_GATEWAY_WRITE_MODULES = (_FLAT_RESULT_COMPAT_MODULES["gateway"] - {"role_team_assignment", "role_user_assignment"}) | {"feature_flag"}
 
     # Custom Gateway assignment helpers used create_if_needed() rather than
     # update_if_needed(); their check-mode update path did not add a flat ID.
@@ -1485,31 +1489,36 @@ class BaseResourceActionPlugin(ActionBase):
         """Return flat fields that the earlier module implementation exposed on this path.
 
         The earlier Controller helper returned only ``id`` for existing,
-        unchanged, updated, and deleted resources; successful creates also
-        returned ``name``. The EDA helper returned ``id`` without ``name``.
+        unchanged, updated, and deleted resources. Create results retain
+        ``name`` when the response supplies an identity field. The EDA
+        helper returned ``id`` without ``name``.
         The earlier Gateway helper also returned identity aliases and selected
-        metadata on create.
+        metadata on create. The shipped Gateway team assignment list also
+        copied the primary assignment's fields to the result root.
         """
         service = _api_version_registry().get_service_for_module(self.MODULE_NAME)
         if self.MODULE_NAME not in self._FLAT_RESULT_COMPAT_MODULES.get(service, ()):
+            return {}
+        if service == "gateway" and operation == "unchanged":
+            # The shared stable-2.7 no-op path kept the resource nested.
             return {}
         task_args = getattr(self._task, "args", {})
         if isinstance(task_args, dict) and task_args.get("state") in {"enforced", "merged"}:
             # These states had no earlier flat-result contract.
             return {}
 
+        if self.MODULE_NAME == "role_team_assignment" and operation == "assignment_objects":
+            # stable-2.7 copied the cleaned first assignment, including its
+            # human-readable selectors. The receiving team's organization was
+            # added later as a lookup input.
+            fields = {"id", "role_definition", "team", "team_ansible_id", "object_id", "object_ansible_id", "object_name", "object_type"}
+            return {key: manager_result[key] for key in fields if key in manager_result}
+
         if operation == "find" and self.MODULE_NAME not in self._FLAT_RESULT_EXISTS_MODULES.get(service, ()):
             return {}
 
-        # Gateway role_user_assignment used create_if_needed for present,
-        # which did not add result fields when the assignment already existed.
-        # (role_user_assignment also has no flat ID on find/exists at all --
-        # enforced above by its absence from _FLAT_RESULT_EXISTS_MODULES.)
-        if (
-            service == "gateway"
-            and self.MODULE_NAME in {"authenticator_user", "role_team_assignment", "role_user_assignment"}
-            and operation in {"update", "unchanged"}
-        ):
+        # The original assignment helpers had no flat update result.
+        if service == "gateway" and operation == "update" and self.MODULE_NAME in {"authenticator_user", "role_team_assignment", "role_user_assignment"}:
             return {}
 
         fields = {"id"}
@@ -1521,10 +1530,8 @@ class BaseResourceActionPlugin(ActionBase):
             if self.MODULE_NAME in {"authenticator_user", "role_team_assignment", "role_user_assignment"}:
                 fields.add("summary_fields")
 
-        # Gateway resource helpers copied selected response fields into the
-        # flat result after present/create/update, while state: exists returned
-        # only the ID. These fields remain flat-only for round-trip safety.
-        if service == "gateway" and operation in {"create", "update", "unchanged"}:
+        # Gateway write results include selected response fields as flat-only outputs.
+        if service == "gateway" and operation in {"create", "update"}:
             fields.update(self._EXTRA_RETURN_FIELDS)
 
         # The earlier EDA credential copy path returned only changed=True.
@@ -1544,7 +1551,6 @@ class BaseResourceActionPlugin(ActionBase):
             for identity_field in ("name", "username", "identifier", "hostname"):
                 if identity_field in manager_result:
                     output["name"] = manager_result[identity_field]
-            output.setdefault("name", "unknown")
         return output
 
     def _format_resource_output(self, manager_result: dict, argspec: dict) -> Tuple[dict, dict]:
@@ -1866,6 +1872,12 @@ class BaseResourceActionPlugin(ActionBase):
             # ---- build clean result ----------------------------------------
             validated_output, extra_flat = self._format_resource_output(manager_result, argspec)
             compat_flat = self._flat_result_compat_fields({**manager_result, **validated_output, **extra_flat}, operation)
+            if operation in {"create", "update"} and self.MODULE_NAME in self._FLAT_RESULT_GATEWAY_WRITE_MODULES:
+                # Copy the returned resource fields, excluding connection options and
+                # input-only values such as Controller organization settings.
+                input_only = self._AUTH_PARAMS | self._WRITE_ONLY_FIELDS
+                compat_flat.update({key: value for key, value in validated_output.items() if key not in input_only})
+                compat_flat.update(extra_flat)
 
             result.update(
                 {

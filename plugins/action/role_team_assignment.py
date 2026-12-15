@@ -211,6 +211,8 @@ class ActionModule(BaseResourceActionPlugin):
             _strip = self._ANSIBLE_DIRECTIVES | (self._READ_ONLY_FIELDS - {"id"}) | {"changed", "assignment_objects", "assignments"}
             primary = assignments[0] if assignments else {}
             clean = {k: v for k, v in primary.items() if k not in _strip}
+            # A planned create in check mode has no persisted assignment to alias.
+            compat_flat = self._flat_result_compat_fields(clean, "assignment_objects") if not check_mode or clean.get("id") is not None else {}
 
             result.update(
                 {
@@ -218,8 +220,12 @@ class ActionModule(BaseResourceActionPlugin):
                     "failed": False,
                     self.MODULE_NAME: clean,
                     "assignments": [{k: v for k, v in a.items() if k not in _strip} for a in assignments],
+                    **compat_flat,
                 }
             )
+            if state == "exists":
+                result["exists"] = True
+                clean["exists"] = True
 
         except Exception as exc:
             self._display.vvv("Error in %s action plugin: %s" % (self.MODULE_NAME, exc))
