@@ -3,26 +3,35 @@
 
 """Regression tests for empty platform_api query filters."""
 
+import pytest
 from unittest.mock import MagicMock
 
 from ansible_collections.ansible.platform.plugins.plugin_utils.platform.direct_client import DirectHTTPClient
 
 
-def test_none_filter_is_serialized_instead_of_dropped():
+def test_none_filter_raises_value_error():
     client = DirectHTTPClient.__new__(DirectHTTPClient)
     client.base_url = "https://gateway.example"
     client.get_api_version = MagicMock(return_value="1")
 
-    url = client._build_url("users", {"username": None})
+    with pytest.raises(ValueError, match="username"):
+        client._build_url("users", {"username": None})
 
-    assert "username=None" in url
 
-
-def test_empty_list_filter_is_serialized_instead_of_dropped():
+def test_empty_list_filter_raises_value_error():
     client = DirectHTTPClient.__new__(DirectHTTPClient)
     client.base_url = "https://gateway.example"
     client.get_api_version = MagicMock(return_value="1")
 
-    url = client._build_url("jobs", {"id__in": []})
+    with pytest.raises(ValueError, match="id__in"):
+        client._build_url("jobs", {"id__in": []})
 
-    assert "id__in=%5B%5D" in url
+
+def test_valid_filters_are_preserved():
+    client = DirectHTTPClient.__new__(DirectHTTPClient)
+    client.base_url = "https://gateway.example"
+    client.get_api_version = MagicMock(return_value="1")
+
+    url = client._build_url("users", {"username": "admin"})
+
+    assert "username=admin" in url
