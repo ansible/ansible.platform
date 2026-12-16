@@ -1,0 +1,2 @@
+bugfixes:
+  - Honor ``ansible_host``, ``ansible_user``, and ``ansible_password`` for the Platform HTTP connection (BUG-20261214-077).
