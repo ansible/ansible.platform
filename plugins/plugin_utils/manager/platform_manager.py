@@ -1310,8 +1310,10 @@ class PlatformService(BaseAPIClient):
             desired_ids.update(current_ids)
         assoc_url = self._build_url(assoc_path, service=service)
 
+        parent_ids = self._parent_association_ids(base_path, resource_id, association_field, service)
+
         if check_mode:
-            current_ids.update(self._parent_association_ids(base_path, resource_id, association_field, service))
+            current_ids.update(parent_ids)
             return desired_ids != current_ids
 
         changed = False
@@ -1320,7 +1322,7 @@ class PlatformService(BaseAPIClient):
                 response = self.session.post(assoc_url, json={"id": rid, "associate": True}, timeout=self.request_timeout, verify=self.requests_verify)
                 response.raise_for_status()
             except _get_requests().exceptions.HTTPError as e:
-                if rid in self._parent_association_ids(base_path, resource_id, association_field, service):
+                if rid in parent_ids:
                     continue
                 raise ValueError(f"Failed to associate {association_field} ID {rid}: {e}") from e
             changed = True

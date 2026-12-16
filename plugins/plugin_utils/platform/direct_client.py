@@ -610,8 +610,10 @@ class DirectHTTPClient(BaseAPIClient):
             desired_ids.update(current_ids)
         assoc_url = self._build_url(assoc_path, service=service)
 
+        parent_ids = self._parent_association_ids(base_path, resource_id, association_field, service)
+
         if check_mode:
-            current_ids.update(self._parent_association_ids(base_path, resource_id, association_field, service))
+            current_ids.update(parent_ids)
             return desired_ids != current_ids
 
         changed = False
@@ -619,7 +621,7 @@ class DirectHTTPClient(BaseAPIClient):
             try:
                 self._make_request("POST", assoc_url, operation="associate", resource=association_field, json={"id": rid, "associate": True})
             except APIError as e:
-                if rid in self._parent_association_ids(base_path, resource_id, association_field, service):
+                if rid in parent_ids:
                     continue
                 details = {**e.details, "association_id": rid}
                 raise APIError(
