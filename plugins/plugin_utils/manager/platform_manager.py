@@ -1249,6 +1249,20 @@ class PlatformService(BaseAPIClient):
         """
         return self.lookup_organization_names(org_ids, service=service)
 
+    def _parent_association_ids(self, base_path: str, resource_id: int, association_field: str, service: str) -> set:
+        """Read association IDs exposed in the parent summary fields."""
+        parent_path = f"{base_path}/{resource_id}/"
+        if not parent_path.startswith("/api/"):
+            parent_path = f"/api/{service}/v{self.get_api_version(service)}/{parent_path.lstrip('/')}"
+        try:
+            parent = self.search_api(parent_path, service=service)
+        except Exception:
+            return set()
+        summary = parent.get("summary_fields", {}) if isinstance(parent, dict) else {}
+        association = summary.get(association_field, {}) if isinstance(summary, dict) else {}
+        results = association.get("results", []) if isinstance(association, dict) else association
+        return {item["id"] for item in results if isinstance(item, dict) and "id" in item}
+
     def manage_associations(
         self,
         base_path: str,
@@ -1297,6 +1311,7 @@ class PlatformService(BaseAPIClient):
         assoc_url = self._build_url(assoc_path, service=service)
 
         if check_mode:
+            current_ids.update(self._parent_association_ids(base_path, resource_id, association_field, service))
             return desired_ids != current_ids
 
         changed = False
@@ -1305,6 +1320,8 @@ class PlatformService(BaseAPIClient):
                 response = self.session.post(assoc_url, json={"id": rid, "associate": True}, timeout=self.request_timeout, verify=self.requests_verify)
                 response.raise_for_status()
             except _get_requests().exceptions.HTTPError as e:
+                if rid in self._parent_association_ids(base_path, resource_id, association_field, service):
+                    continue
                 raise ValueError(f"Failed to associate {association_field} ID {rid}: {e}") from e
             changed = True
         for rid in current_ids - desired_ids:
