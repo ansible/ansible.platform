@@ -683,9 +683,9 @@ class BaseResourceActionPlugin(ActionBase):
         """Template connection variables read from inventory/play variables."""
         effective = dict(task_vars)
         connection_keys = {
-            "aap_hostname", "gateway_hostname", "gateway_url", "ansible_host",
-            "aap_username", "gateway_username", "ansible_user",
-            "aap_password", "gateway_password", "ansible_password",
+            "aap_hostname", "gateway_hostname", "gateway_url",
+            "aap_username", "gateway_username",
+            "aap_password", "gateway_password",
             "aap_token", "gateway_token", "aap_validate_certs", "gateway_validate_certs",
             "validate_certs", "aap_ca_bundle", "gateway_ca_bundle", "ansible_platform_ca_bundle",
             "aap_request_timeout", "gateway_request_timeout", "request_timeout",
@@ -695,7 +695,7 @@ class BaseResourceActionPlugin(ActionBase):
             try:
                 effective[key] = self._templar.template(effective[key])
             except Exception as error:
-                self._display.vvvv(f"Could not template connection variable {key}: {error}")
+                self._display.warning(f"Could not template connection variable {key}: {error}")
         return effective
 
     def _get_or_spawn_manager(self, task_vars: dict) -> Tuple[Union["DirectHTTPClient", "ManagerRPCClient"], Optional[Dict[str, Any]]]:
