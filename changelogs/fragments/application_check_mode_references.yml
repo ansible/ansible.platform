@@ -1,0 +1,4 @@
+---
+bugfixes:
+  - application - Report no change in check mode when the specified organization and user resolve to the references already stored by Gateway.
+...

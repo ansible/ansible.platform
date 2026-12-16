@@ -135,6 +135,19 @@
         that:
           - app4 is changed
 
+    - name: Check Application 4 with the same organization and user by name
+      ansible.platform.application:
+        name: "{{ name_prefix }}-app4"
+        organization: "{{ org1.name }}"
+        user: "{{ user1.username }}"
+      check_mode: true
+      register: app4_check
+
+    - name: Assert that the named references are unchanged
+      ansible.builtin.assert:
+        that:
+          - app4_check is not changed
+
     - name: Create Application 5
       ansible.platform.application:
         name: "{{ name_prefix }}-app5"

@@ -49,6 +49,28 @@ def _join_uri_list(value: Union[str, List[str], None]) -> Optional[str]:
     return str(value)
 
 
+def _resolve_reference(value: str, manager: Any, endpoint: str, lookup_field: str, fallback: Union[str, int, None] = None) -> Union[str, int, None]:
+    if value.strip().isdigit():
+        return int(value.strip())
+    if manager is not None:
+        try:
+            return manager.lookup_resource_id(endpoint, lookup_field, value)
+        except Exception:
+            pass
+    return fallback
+
+
+def resolve_application_references(organization: Union[str, int, None], user: Union[str, int, None], manager: Any) -> dict[str, Any]:
+    """Resolve submitted application references for API writes and change detection."""
+    references: dict[str, Any] = {}
+    if organization is not None:
+        # Preserve the raw organization when lookup fails so the API can reject it.
+        references["organization"] = _resolve_reference(str(organization).strip(), manager, "organizations", "name", fallback=organization)
+    if user is not None:
+        references["user"] = _resolve_reference(str(user), manager, "users", "username")
+    return references
+
+
 class ApplicationTransformMixin_v1(BaseTransformMixin):
     """Transform mixin for Application API v1."""
 
@@ -82,21 +104,8 @@ class ApplicationTransformMixin_v1(BaseTransformMixin):
         else:
             organization = getattr(ansible_instance, "organization", None)
 
-        if organization is not None:
-            org_str = str(organization).strip()
-            if org_str.isdigit():
-                api_data["organization"] = int(org_str)
-            else:
-                # Resolve organization name -> id via manager (context.manager is PlatformService directly).
-                mgr = context.manager if isinstance(context, TransformContext) else context.get("manager")
-                if mgr is not None:
-                    try:
-                        api_data["organization"] = mgr.lookup_resource_id("organizations", "name", org_str)
-                    except Exception:
-                        pass
-                # If resolution failed, pass the raw value and let the API return a descriptive error.
-                if "organization" not in api_data:
-                    api_data["organization"] = organization
+        manager = context.manager if isinstance(context, TransformContext) else context.get("manager")
+        api_data.update(resolve_application_references(organization, getattr(ansible_instance, "user", None), manager))
 
         # Simple fields
         for field in (
@@ -119,21 +128,6 @@ class ApplicationTransformMixin_v1(BaseTransformMixin):
         post_logout_redirect_uris = getattr(ansible_instance, "post_logout_redirect_uris", None)
         if post_logout_redirect_uris is not None:
             api_data["post_logout_redirect_uris"] = _join_uri_list(post_logout_redirect_uris)
-
-        # User is resolved to id by action plugin to avoid name/id mismatches.
-        user = getattr(ansible_instance, "user", None)
-        if user is not None:
-            # Allow passing numeric strings as well.
-            if str(user).strip().isdigit():
-                api_data["user"] = int(str(user).strip())
-            else:
-                # Best-effort fallback: resolve username -> id via manager lookup.
-                manager = context.manager if isinstance(context, TransformContext) else context.get("manager")
-                if manager:
-                    try:
-                        api_data["user"] = manager.lookup_resource_id("users", "username", str(user))
-                    except Exception:
-                        pass
 
         # Include read-only fields on updates if they are present in the dataclass.
         for ro in ("id", "created", "modified", "url"):
