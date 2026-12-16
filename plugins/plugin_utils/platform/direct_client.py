@@ -529,7 +529,7 @@ class DirectHTTPClient(BaseAPIClient):
             invalid = {k for k, v in query_params.items() if v is None or (isinstance(v, list) and not v)}
             if invalid:
                 raise ValueError(f"Query filter(s) {', '.join(sorted(invalid))} have empty values (None or []); set an explicit value or remove them")
-            url = f"{url}?{urlencode(query_params)}"
+            url = f"{url}?{urlencode(query_params, doseq=True)}"
 
         return url
 

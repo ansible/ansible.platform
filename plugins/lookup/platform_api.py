@@ -301,7 +301,8 @@ class LookupModule(LookupBase):
                 endpoint = leading_slash + endpoint_resource + endpoint_suffix
         query_params = self._to_plain(self.get_option("query_params")) or {}
         return_all = bool(self.get_option("return_all"))
-        max_objects = int(self.get_option("max_objects") or 1000)
+        max_objects_option = self.get_option("max_objects")
+        max_objects = 1000 if max_objects_option is None else int(max_objects_option)
 
         # Delegate all HTTP/SSL work to a fresh manager subprocess so the
         # forked Ansible worker never touches SSL (macOS + Python 3.12 safety).
