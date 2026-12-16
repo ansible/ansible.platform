@@ -318,3 +318,19 @@ class TestEnvDefaultsToOsEnviron(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_ansible_connection_vars_are_supported():
+    """The HTTP connection accepts standard ansible_host credentials."""
+    cfg = extract_gateway_config(
+        task_args={},
+        host_vars={
+            "ansible_host": "https://gateway.example",
+            "ansible_user": "admin",
+            "ansible_password": "secret",
+        },
+        environment={},
+    )
+    assert cfg.base_url == "https://gateway.example"
+    assert cfg.username == "admin"
+    assert cfg.password == "secret"
