@@ -1150,6 +1150,8 @@ class PlatformService(BaseAPIClient):
                     self._invalidate_resource_lookup_cache(context.service, endpoint_op.path)
 
             except Exception as e:
+                if endpoint_op.sensitive_payload:
+                    raise APIError.from_sensitive_response(e, op_name) from None
                 if self._is_gateway_settings_endpoint(context.service, endpoint_op.path):
                     logger.error("Gateway settings API call failed: %s", type(e).__name__)
                     response = getattr(e, "response", None)

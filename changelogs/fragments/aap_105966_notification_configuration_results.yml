@@ -1,0 +1,4 @@
+---
+bugfixes:
+  - notification_template - Exclude sensitive notification configuration from module results and API create and update errors.
+...
