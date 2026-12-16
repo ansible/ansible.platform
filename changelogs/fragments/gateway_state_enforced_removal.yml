@@ -1,0 +1,12 @@
+---
+breaking_changes:
+  - >-
+    Remove the unsupported ``state: enforced`` choice from the Gateway modules
+    ``application``, ``authenticator``, ``authenticator_map``, ``ca_certificate``,
+    ``http_port``, ``route``, ``service``, ``service_cluster``, ``service_key``,
+    ``service_node``, ``service_type``, and ``ui_plugin_route``. Existing
+    playbooks using ``state: enforced`` for these modules
+    now fail with ``value of state must be one of present, absent, exists``.
+    Replace ``enforced`` with ``present`` and provide any reset values explicitly.
+    Gateway modules with a real enforced-state implementation retain the choice.
+...

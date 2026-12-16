@@ -410,7 +410,7 @@ These standards apply to all agent-generated code. Violations will fail CI.
 
 **No magic strings**: Version numbers, operation names, and state values must match the exact strings used by the framework:
 - Operations: `'create'`, `'update'`, `'delete'`, `'find'`, `'enforced'`
-- States: `'present'`, `'absent'`, `'exists'`, `'enforced'`
+- States: modules use `'present'`, `'absent'`, and `'exists'`; only explicitly configured Gateway modules (`feature_flag`, `organization`, `role_definition`, `team`, and `user`) use `'enforced'`
 
 **Type hints**: All method signatures must have type hints. Return types required.
 

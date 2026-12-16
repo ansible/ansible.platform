@@ -1,0 +1,9 @@
+---
+bugfixes:
+  - >-
+    Preserve Gateway-compatible empty-string clears for explicitly null user
+    fields during imports.
+  - >-
+    Resolve the resource ID before applying ``state: enforced`` updates in
+    generated Gateway resource actions.
+...

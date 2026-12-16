@@ -70,12 +70,6 @@ options:
         - The URL of the application.
       type: str
       required: False
-    state:
-      description:
-        - Desired state of the resource.
-      default: "present"
-      choices: ["present", "absent", "exists", "enforced"]
-      type: str
     pkce_required:
       description:
         - When True, clients must use PKCE (send code_challenge) when requesting authorization codes for this application.
@@ -91,7 +85,9 @@ options:
       type: str
       required: False
 
-extends_documentation_fragment: ansible.platform.auth
+extends_documentation_fragment:
+  - ansible.platform.state_crud
+  - ansible.platform.auth
 """
 
 EXAMPLES = """

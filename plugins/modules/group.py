@@ -87,7 +87,7 @@ seealso:
   - module: awx.awx.group
 
 extends_documentation_fragment:
-  - ansible.platform.state
+  - ansible.platform.state_crud
   - ansible.platform.auth
 ...
 """
@@ -145,7 +145,7 @@ changed:
 group:
   description: >
     The group resource as it exists after the operation.
-  returned: when state is present, exists, or enforced
+  returned: when state is present or exists
   type: dict
   contains:
     id:
