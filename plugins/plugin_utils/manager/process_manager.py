@@ -121,6 +121,7 @@ class ProcessManager:
         env = ProcessManager.merge_manager_environment(gateway_config, task_env=task_env)
         effective_ca_bundle = env.get("REQUESTS_CA_BUNDLE") or ""
         identity = (
+            f"{gateway_config.base_url}:"
             f"{gateway_config.username or ''}:"
             f"{gateway_config.password or ''}:"
             f"{gateway_config.oauth_token or ''}:"
