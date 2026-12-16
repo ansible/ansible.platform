@@ -84,7 +84,7 @@ notes:
     - The service_path is automatically set to match the ui_plugin_path.
 
 extends_documentation_fragment:
-- ansible.platform.state
+- ansible.platform.state_crud
 - ansible.platform.auth
 """
 
