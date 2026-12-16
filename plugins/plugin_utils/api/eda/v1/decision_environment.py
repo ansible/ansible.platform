@@ -86,7 +86,7 @@ class DecisionEnvironmentTransformMixin_v1(BaseTransformMixin):
         # FK resolution: organization (Gateway-owned, default service)
         organization_name = getattr(ansible_instance, "organization_name", None)
         if organization_name is not None:
-            api_data["organization_id"] = cls.resolve_reference_id(manager, "organizations", organization_name)
+            api_data["organization_id"] = cls.resolve_reference_id(manager, "organizations", organization_name, service="eda")
 
         for field in ("description", "image_url", "pull_policy"):
             val = getattr(ansible_instance, field, None)
