@@ -1414,6 +1414,21 @@ class BaseResourceActionPlugin(ActionBase):
         extra_flat = {k: manager_result[k] for k in flat_extra_fields if k in manager_result and manager_result[k] is not None}
         return validated_output, extra_flat
 
+    @staticmethod
+    def _format_nested_resource_output(validated_output: dict, manager_result: dict) -> dict:
+        """Build the nested resource result from the formatted API data.
+
+        Subclasses can include documented read-only fields in this result.
+
+        Args:
+            validated_output: The fields already formatted for this resource.
+            manager_result: The original resource data from the manager.
+
+        Returns:
+            dict: The nested resource result.
+        """
+        return validated_output
+
     def run(self, tmp: object = None, task_vars: Optional[dict] = None) -> dict:
         """
         Standard run() for resource action plugins.
@@ -1478,7 +1493,7 @@ class BaseResourceActionPlugin(ActionBase):
                         "changed": False,
                         "failed": False,
                         "exists": exists,
-                        self.MODULE_NAME: flat_fields,
+                        self.MODULE_NAME: self._format_nested_resource_output(flat_fields, find_result) if exists else {},
                         "id": flat_fields.get("id") if exists else None,
                     }
                 )
@@ -1508,7 +1523,7 @@ class BaseResourceActionPlugin(ActionBase):
                                     **extra_flat,
                                     "changed": False,
                                     "failed": False,
-                                    self.MODULE_NAME: flat_fields,
+                                    self.MODULE_NAME: self._format_nested_resource_output(flat_fields, find_result),
                                     "id": find_result.get("id"),
                                 }
                             )
@@ -1587,7 +1602,7 @@ class BaseResourceActionPlugin(ActionBase):
                                 **extra_flat,
                                 "changed": False,
                                 "failed": False,
-                                self.MODULE_NAME: flat_fields,
+                                self.MODULE_NAME: self._format_nested_resource_output(flat_fields, find_result),
                             }
                         )
                         return result
@@ -1687,10 +1702,9 @@ class BaseResourceActionPlugin(ActionBase):
                     "changed": manager_result.get("changed", False),
                     "failed": False,
                     # ----------------------------------------------------------------
-                    # Nested resource dict — argspec fields only, round-trip safe.
-                    # Use result.<module_name>.<field> in new playbooks.
+                    # Use result.<module_name>.<field> to read resource values.
                     # ----------------------------------------------------------------
-                    self.MODULE_NAME: validated_output,
+                    self.MODULE_NAME: self._format_nested_resource_output(validated_output, manager_result),
                     # Flat top-level keys kept for backward compatibility with
                     # playbooks written against <=2.6.
                     **validated_output,

@@ -29,3 +29,4 @@ class AnsibleFeatureFlag:
     description: Optional[str] = None
     support_url: Optional[str] = None
     labels: Optional[List[str]] = None
+    flag_state: Optional[bool] = None
