@@ -404,6 +404,9 @@ class BaseResourceActionPlugin(ActionBase):
     # Subclasses override with module-specific fields.
     _EXTRA_RETURN_FIELDS: frozenset = frozenset()
 
+    # Fields omitted from both nested and flat results.
+    _EXCLUDED_RESULT_FIELDS: frozenset[str] = frozenset()
+
     # Selector IDs that are user-visible response fields. Other ``*_id`` fields
     # are stripped from final output because they are internal resolved FKs.
     _PRESERVE_RESULT_ID_FIELDS: frozenset = frozenset()
@@ -1509,7 +1512,7 @@ class BaseResourceActionPlugin(ActionBase):
             # The shipped team assignment list copied the cleaned first assignment.
             # The receiving team's organization was added later as a lookup input.
             fields = {"id", "role_definition", "team", "team_ansible_id", "object_id", "object_ansible_id", "object_name", "object_type"}
-            return {key: manager_result[key] for key in fields if key in manager_result}
+            return {key: manager_result[key] for key in fields - self._EXCLUDED_RESULT_FIELDS if key in manager_result}
 
         if operation == "find" and self.MODULE_NAME not in self._FLAT_RESULT_EXISTS_MODULES.get(service, ()):
             return {}
@@ -1543,10 +1546,11 @@ class BaseResourceActionPlugin(ActionBase):
         if service == "controller" and operation == "create" and copy_from:
             fields = {"id", "copied", "copy_checks"}
 
+        fields -= self._EXCLUDED_RESULT_FIELDS
         output = {key: manager_result[key] for key in fields if key in manager_result}
         if operation == "create" and service in {"gateway", "controller"} and "name" in fields:
             for identity_field in ("name", "username", "identifier", "hostname"):
-                if identity_field in manager_result:
+                if identity_field in manager_result and identity_field not in self._EXCLUDED_RESULT_FIELDS:
                     output["name"] = manager_result[identity_field]
         return output
 
@@ -1563,6 +1567,7 @@ class BaseResourceActionPlugin(ActionBase):
         strip_from_resource = self._ANSIBLE_DIRECTIVES | (self._READ_ONLY_FIELDS - {"id"}) | {"changed"}
         argspec_fields = set(argspec.get("argument_spec", {}).keys())
         argspec_resource_fields = (argspec_fields - self._ANSIBLE_DIRECTIVES - self._EXTRA_RETURN_FIELDS) | {"id"} | self._PRESERVE_RESULT_ID_FIELDS
+        argspec_resource_fields -= self._EXCLUDED_RESULT_FIELDS
         filtered = {k: v for k, v in manager_result.items() if k in argspec_resource_fields}
         # The API returns these URI lists as whitespace-separated strings. Split
         # them before Ansible's list validator can treat URI commas as separators.
@@ -1599,7 +1604,8 @@ class BaseResourceActionPlugin(ActionBase):
             if isinstance(value, str):
                 validated_output[field] = value.split() if value.strip() else None
 
-        extra_flat = {k: manager_result[k] for k in self._EXTRA_RETURN_FIELDS if k in manager_result and manager_result[k] is not None}
+        flat_extra_fields = self._EXTRA_RETURN_FIELDS - self._EXCLUDED_RESULT_FIELDS
+        extra_flat = {k: manager_result[k] for k in flat_extra_fields if k in manager_result and manager_result[k] is not None}
         return validated_output, extra_flat
 
     def run(self, tmp: object = None, task_vars: Optional[dict] = None) -> dict:

@@ -11,6 +11,7 @@ import json
 import logging
 import re
 import threading
+import traceback
 from typing import Any, Dict, Optional
 from urllib.parse import urljoin, urlparse
 
@@ -274,7 +275,9 @@ class DirectHTTPClient(BaseAPIClient):
             send = retry_on_failure(config=policy, retryable_exceptions=network_errors)(send)
         return send(method, url, operation=operation, resource=resource, **kwargs)
 
-    def _request_with_auth_recovery(self, method: str, url: str, operation: str = "http_request", resource: str = "unknown", **kwargs):
+    def _request_with_auth_recovery(
+        self, method: str, url: str, operation: str = "http_request", resource: str = "unknown", *, sensitive_payload: bool = False, **kwargs
+    ):
         """
         Send one HTTP request with authentication recovery for a 401.
 
@@ -283,6 +286,7 @@ class DirectHTTPClient(BaseAPIClient):
             url: Request URL
             operation: Operation name for error context
             resource: Resource type for error context
+            sensitive_payload: Suppress raw exception details for protected requests.
             **kwargs: Additional arguments for requests method
 
         Returns:
@@ -348,23 +352,21 @@ class DirectHTTPClient(BaseAPIClient):
                 # Catch ALL exceptions including SystemExit, KeyboardInterrupt, etc.
                 if resource == "settings":
                     logger.error("DirectHTTPClient: settings request failed: %s", type(open_err).__name__)
-                else:
+                elif not sensitive_payload:
                     logger.error("DirectHTTPClient: session.open() raised exception: %s: %s", type(open_err).__name__, open_err)
-                    import traceback
-
                     logger.error("DirectHTTPClient: session.open() traceback: %s", traceback.format_exc())
                 # Re-raise to let upper-level handlers deal with it
                 raise
         except SSLValidationError as ssl_err:
             if resource == "settings":
                 logger.error("DirectHTTPClient: settings request failed: %s", type(ssl_err).__name__)
-            else:
+            elif not sensitive_payload:
                 logger.error("DirectHTTPClient: SSL validation error: %s", ssl_err)
             raise
         except AnsibleConnectionError as con_err:
             if resource == "settings":
                 logger.error("DirectHTTPClient: settings request failed: %s", type(con_err).__name__)
-            else:
+            elif not sensitive_payload:
                 logger.error("DirectHTTPClient: Connection error: %s", con_err)
             raise
         except HTTPError as he:
@@ -429,10 +431,8 @@ class DirectHTTPClient(BaseAPIClient):
         except Exception as e:
             if resource == "settings":
                 logger.error("DirectHTTPClient: settings request failed: %s", type(e).__name__)
-            else:
+            elif not sensitive_payload:
                 logger.error("DirectHTTPClient: HTTP request failed: %s", e)
-                import traceback
-
                 logger.error("DirectHTTPClient: Traceback: %s", traceback.format_exc())
             raise
 
@@ -938,15 +938,13 @@ class DirectHTTPClient(BaseAPIClient):
     def _create_resource(self, ansible_data: Any, mixin_class: type, context: TransformContext) -> dict:
         """Create resource with transformation."""
         # FORWARD TRANSFORM: Ansible -> API
-        logger.info("DirectHTTPClient: Forward transform for %s: %s", mixin_class.__name__, ansible_data)
+        logger.info("DirectHTTPClient: Forward transform for %s", mixin_class.__name__)
         api_data = mixin_class.from_ansible_data(ansible_data, context)
-        logger.info("DirectHTTPClient: API data for %s: %s", mixin_class.__name__, api_data)
         # Get endpoint operations from mixin
         operations = self._create_update_endpoint_operations(mixin_class, ansible_data)
         logger.info("DirectHTTPClient: Operations for %s: %s", mixin_class.__name__, operations)
         # Execute operations (potentially multi-endpoint)
         api_result = self._execute_operations(operations, api_data, context, required_for="create")
-        logger.info("DirectHTTPClient: API result for %s: %s", mixin_class.__name__, api_result)
 
         # REVERSE TRANSFORM: API -> Ansible
         if api_result:
@@ -956,7 +954,6 @@ class DirectHTTPClient(BaseAPIClient):
 
             ansible_result = asdict(ansible_instance)
             ansible_result["changed"] = True
-            logger.info("DirectHTTPClient: Ansible result for %s: %s", mixin_class.__name__, ansible_result)
             return ansible_result
 
         return {"changed": True}
@@ -1222,8 +1219,6 @@ class DirectHTTPClient(BaseAPIClient):
                 logger.info("DirectHTTPClient: Response for %s: %s", mixin_class.__name__, response)
             except Exception as req_e:
                 logger.error("DirectHTTPClient: _make_request for find raised exception: %s", req_e)
-                import traceback
-
                 logger.error("DirectHTTPClient: _make_request for find traceback: %s", traceback.format_exc())
                 raise
             # Parse response - Ansible's Request response uses .read() to get body
@@ -1233,8 +1228,7 @@ class DirectHTTPClient(BaseAPIClient):
             except Exception as e:
                 logger.error("DirectHTTPClient: Failed to parse response: %s", e)
                 response_data = {}
-        results = response_data.get("results", [])
-        logger.info("DirectHTTPClient: Results for %s: %s", mixin_class.__name__, results)
+        logger.info("DirectHTTPClient: Received list response for %s", mixin_class.__name__)
         response_data = mixin_class.filter_find_results(response_data, find_api_data, lookup_field, lookup_value)
         api_data = mixin_class.select_find_result(response_data, lookup_field, lookup_value)
         # Some list endpoints omit fields needed for idempotency comparisons.
@@ -1247,7 +1241,6 @@ class DirectHTTPClient(BaseAPIClient):
             if full_body:
                 api_data = json.loads(full_body)
         ansible_instance = mixin_class.from_api(api_data, context)
-        logger.info("DirectHTTPClient: Ansible instance for %s: %s", mixin_class.__name__, ansible_instance)
         from dataclasses import asdict
 
         return asdict(ansible_instance)
@@ -1304,18 +1297,22 @@ class DirectHTTPClient(BaseAPIClient):
                 # Increment HTTP request counter (thread-safe)
                 with self._lock:
                     self._http_request_count += 1
+                request_options = {"sensitive_payload": True} if endpoint_op.sensitive_payload else {}
                 response = self._make_request(
                     endpoint_op.method,
                     url,
                     json=request_data,
                     operation=op_name,
                     resource=resource,
+                    **request_options,
                 )
 
                 if endpoint_op.method.upper() in {"POST", "PUT", "PATCH", "DELETE"}:
                     self._invalidate_resource_lookup_cache(context.service, endpoint_op.path)
 
             except Exception as e:
+                if endpoint_op.sensitive_payload:
+                    raise APIError.from_sensitive_response(e, op_name) from None
                 if self._is_gateway_settings_endpoint(context.service, endpoint_op.path):
                     logger.error("DirectHTTPClient: Gateway settings API call failed: %s", type(e).__name__)
                     response = getattr(e, "response", None)
