@@ -1643,14 +1643,16 @@ class BaseResourceActionPlugin(ActionBase):
                         }
                     )
                 else:
+                    resource_id = getattr(resource, "id", None)
                     result.update(
                         {
                             "changed": True,
                             "failed": False,
                             self.MODULE_NAME: {
                                 self.LOOKUP_FIELD: lookup_val,
-                                "id": getattr(resource, "id", None),
+                                "id": resource_id,
                             },
+                            **({"id": resource_id} if resource_id is not None else {}),
                         }
                     )
                 return result
