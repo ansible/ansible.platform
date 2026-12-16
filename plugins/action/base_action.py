@@ -278,6 +278,9 @@ class BaseResourceActionPlugin(ActionBase):
     # Subclasses override with module-specific fields.
     _EXTRA_RETURN_FIELDS: frozenset = frozenset()
 
+    # Fields omitted from both nested and flat results.
+    _EXCLUDED_RESULT_FIELDS: frozenset[str] = frozenset()
+
     # Selector IDs that are user-visible response fields. Other ``*_id`` fields
     # are stripped from final output because they are internal resolved FKs.
     _PRESERVE_RESULT_ID_FIELDS: frozenset = frozenset()
@@ -1395,6 +1398,7 @@ class BaseResourceActionPlugin(ActionBase):
         strip_from_resource = self._ANSIBLE_DIRECTIVES | (self._READ_ONLY_FIELDS - {"id"}) | {"changed"}
         argspec_fields = set(argspec.get("argument_spec", {}).keys())
         argspec_resource_fields = (argspec_fields - self._ANSIBLE_DIRECTIVES) | {"id"} | self._PRESERVE_RESULT_ID_FIELDS
+        argspec_resource_fields -= self._EXCLUDED_RESULT_FIELDS
         filtered = {k: v for k, v in manager_result.items() if k in argspec_resource_fields}
         # The API returns these URI lists as whitespace-separated strings. Split
         # them before Ansible's list validator can treat URI commas as separators.
@@ -1431,7 +1435,8 @@ class BaseResourceActionPlugin(ActionBase):
             if isinstance(value, str):
                 validated_output[field] = value.split() if value.strip() else None
 
-        extra_flat = {k: manager_result[k] for k in self._EXTRA_RETURN_FIELDS if k in manager_result and manager_result[k] is not None}
+        flat_extra_fields = self._EXTRA_RETURN_FIELDS - self._EXCLUDED_RESULT_FIELDS
+        extra_flat = {k: manager_result[k] for k in flat_extra_fields if k in manager_result and manager_result[k] is not None}
         return validated_output, extra_flat
 
     def run(self, tmp: object = None, task_vars: Optional[dict] = None) -> dict:
@@ -1627,13 +1632,17 @@ class BaseResourceActionPlugin(ActionBase):
 
             # ---- check mode ------------------------------------------------
             ansible_data = self._build_ansible_data(resource, validated_params, operation)
+            if operation == "update" and getattr(self, "_preserve_explicit_nulls_for_update", False):
+                explicit_fields = getattr(self, "_explicit_fields_to_send", None)
+                explicit_nulls = sorted(
+                    field for field in explicit_fields or () if field in validated_params and validated_params[field] is None and field in ansible_data
+                )
+                if explicit_nulls:
+                    ansible_data["_platform_explicit_nulls"] = explicit_nulls
             if operation == "update":
                 for field in omitted_defaults:
                     ansible_data.pop(field, None)
-            preserve_nulls = getattr(self, "_preserve_explicit_nulls_for_update", False) and any(
-                value is None for key, value in ansible_data.items() if key != "id"
-            )
-            if operation == "update" and ((state == "enforced" and not text_reset_only) or preserve_nulls):
+            if operation == "update" and state == "enforced" and not text_reset_only:
                 ansible_data["_platform_enforced"] = True
 
             if self._task.check_mode and operation in ("create", "update", "delete"):

@@ -8,6 +8,7 @@ from __future__ import absolute_import, division, print_function
 import unittest
 from dataclasses import asdict, dataclass
 from importlib import import_module
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
@@ -171,6 +172,18 @@ class TestActionPreparation(unittest.TestCase):
 
         self.assertEqual(resource_output, {"id": 7, "name": "normalized-name", "labels": ["one", "two"]})
         self.assertEqual(flat_extras, {"client_id": "client-123"})
+
+    def test_format_resource_output_excludes_fields_even_when_declared_as_flat_extras(self):
+        action = OutputFormattingAction.__new__(OutputFormattingAction)
+        action._EXCLUDED_RESULT_FIELDS = frozenset({"client_id"})
+        argspec = {"argument_spec": {"name": {"type": "str"}, "client_id": {"type": "str"}}}
+        manager_result = {"id": 7, "name": "resource", "client_id": "synthetic-client-id"}
+
+        resource_output, flat_extras = action._format_resource_output(manager_result, argspec)
+
+        self.assertEqual(resource_output, {"id": 7, "name": "resource"})
+        self.assertEqual(flat_extras, {})
+        self.assertEqual(manager_result["client_id"], "synthetic-client-id")
 
     def test_format_resource_output_fallback_keeps_argspec_filter_and_conversions(self):
         action = OutputFormattingAction.__new__(OutputFormattingAction)
@@ -839,6 +852,42 @@ def _make_resource_action(module, args=None, check_mode=False):
 
 
 @pytest.mark.parametrize(
+    "module",
+    [
+        "controller_credential",
+        "controller_credential_type",
+        "controller_project",
+        "controller_credential_input_source",
+        "decision_environment",
+        "eda_controller_token",
+        "eda_credential",
+        "eda_credential_input_source",
+        "eda_credential_type",
+        "eda_project",
+        "event_stream",
+        "execution_environment",
+        "group",
+        "host",
+        "instance",
+        "instance_group",
+        "inventory",
+        "inventory_source",
+        "job_template",
+        "notification_template",
+        "rulebook_activation",
+        "rulebook_activation_copy",
+        "schedule",
+        "workflow_job_template",
+        "workflow_job_template_node",
+    ],
+)
+def test_controller_and_eda_modules_do_not_advertise_enforced_state(module):
+    source = (Path("plugins/modules") / f"{module}.py").read_text()
+
+    assert "enforced" not in source
+
+
+@pytest.mark.parametrize(
     ("module", "common", "option", "valid", "invalid", "error_field"),
     [
         ("workflow_job_template", {"name": "Flow"}, "workflow_nodes", [{"identifier": "start"}], [{}], "identifier"),
@@ -1072,48 +1121,6 @@ def test_team_enforced_detects_an_omitted_reset(description, changed, check_mode
             "/api/gateway/v1/teams/7/",
             {"name": "Team", "description": "", "organization": 1},
         )
-
-
-def test_enforced_description_reset_leaves_omitted_associations_out_of_patch():
-    """A text-only reset must not turn omitted credential or organization into nulls."""
-    action = _make_resource_action("execution_environment", {"state": "enforced"})
-    manager = action._client
-    manager.execute.side_effect = [
-        {"id": 7, "name": "Resource", "description": "existing", "pull": "missing", "organization": 2, "credential": 3},
-        {"id": 7, "description": "", "changed": True},
-    ]
-    with patch.object(ActionBase, "run", return_value={}), patch.object(action, "_get_or_spawn_manager", return_value=(manager, None)):
-        result = action.run()
-    assert not result["failed"], result
-
-    write = manager.execute.call_args.kwargs["ansible_data"]
-    api = _resource_transform("execution_environment")
-    api_data = api.from_ansible_data(action.MODEL_CLASS(**write), {"operation": "update"})
-    _request_path, payload = build_endpoint_request(api.get_endpoint_operations()["update"], api_data)
-    assert payload == {"name": "Resource", "description": "", "pull": "missing"}
-
-
-@pytest.mark.parametrize(
-    "field,stored",
-    [("inventory", "Demo Inventory"), ("execution_environment", "Demo Environment")],
-)
-@pytest.mark.parametrize(
-    "state,check_mode,is_set,changed",
-    [("present", False, True, False), ("enforced", True, True, True), ("enforced", False, True, True), ("enforced", False, False, False)],
-)
-def test_workflow_node_resets_omitted_references_only_when_enforced(field, stored, state, check_mode, is_set, changed):
-    """Check mode and apply both detect drift in an omitted nullable reference."""
-    identity = {"identifier": "node", "workflow_job_template": "1", "unified_job_template": "2"}
-    action = _make_resource_action("workflow_job_template_node", {**identity, "state": state}, check_mode)
-    manager = action._client
-    current = {"id": 7, **identity, field: stored if is_set else None}
-    manager.execute.side_effect = [current, {**current, field: None, "changed": True}]
-    with patch.object(ActionBase, "run", return_value={}), patch.object(action, "_get_or_spawn_manager", return_value=(manager, None)):
-        result = action.run()
-    assert not result["failed"], result
-    writes = [call.kwargs["ansible_data"] for call in manager.execute.call_args_list if call.kwargs["operation"] == "update"]
-    expected = [(True, None)] if changed and not check_mode else []
-    assert (result["changed"], [(data.get("_platform_enforced", False), data[field]) for data in writes]) == (changed, expected)
 
 
 @pytest.mark.parametrize("check_mode", [False, True])
