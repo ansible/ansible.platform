@@ -172,6 +172,18 @@ class TestActionPreparation(unittest.TestCase):
         self.assertEqual(resource_output, {"id": 7, "name": "normalized-name", "labels": ["one", "two"]})
         self.assertEqual(flat_extras, {"client_id": "client-123"})
 
+    def test_format_resource_output_excludes_fields_even_when_declared_as_flat_extras(self):
+        action = OutputFormattingAction.__new__(OutputFormattingAction)
+        action._EXCLUDED_RESULT_FIELDS = frozenset({"client_id"})
+        argspec = {"argument_spec": {"name": {"type": "str"}, "client_id": {"type": "str"}}}
+        manager_result = {"id": 7, "name": "resource", "client_id": "synthetic-client-id"}
+
+        resource_output, flat_extras = action._format_resource_output(manager_result, argspec)
+
+        self.assertEqual(resource_output, {"id": 7, "name": "resource"})
+        self.assertEqual(flat_extras, {})
+        self.assertEqual(manager_result["client_id"], "synthetic-client-id")
+
     def test_format_resource_output_fallback_keeps_argspec_filter_and_conversions(self):
         action = OutputFormattingAction.__new__(OutputFormattingAction)
         argspec = {"argument_spec": {"name": {}, "labels": {}}}
