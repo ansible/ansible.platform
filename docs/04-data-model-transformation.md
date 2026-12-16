@@ -16,6 +16,7 @@
 12. [SECTION 12: Flat Result Compatibility Contract](#section-12-flat-result-compatibility-contract)
 13. [SECTION 13: The TransformContext Object](#section-13-the-transformcontext-object)
 14. [SECTION 14: Agent Automation Boundary](#section-14-agent-automation-boundary)
+15. [SECTION 15: Gateway Compatibility Decisions](#section-15-gateway-compatibility-decisions)
 
 ---
 
@@ -1088,6 +1089,39 @@ Before merging a transform mixin:
 - [ ] Error messages are actionable (not generic "lookup failed").
 - [ ] Tests cover the common paths: create, update, delete, find.
 - [ ] Tests cover edge cases: missing references, name transitions, null-outs.
+
+---
+
+## SECTION 15: Gateway Compatibility Decisions
+
+The following design decisions are intentional and documented here to prevent
+re-investigation.
+
+### API Version Detection
+
+`DirectHTTPClient._detect_api_version()` first pings `/api/gateway/v1/ping/` and reads
+the `X-API-Version` header. If that tier fails, it probes `/api/gateway/` and checks
+the header or `current_version` response field. If every detection tier fails, the
+method raises `RuntimeError`. Both `DirectHTTPClient` callers catch that error,
+set `self.api_version` to `"1"` without checking the discovered supported-version
+list, update the `X-API-Version` header, and retain that value for later requests.
+This is the current compatibility fallback; when Gateway ships API v2, the
+detection logic and fallback policy must be updated deliberately rather than
+assuming a newer version exists.
+
+### Shared RPC Interfaces
+
+The `PlatformManager` RPC methods (`execute`, `lookup_resource_id`, `search_api`) are
+internal interfaces exposed via `multiprocessing.managers`. All callers use keyword
+arguments. These are not part of the collection's public API and may change between
+minor releases without deprecation.
+
+### Same-Name Rename
+
+When `new_name` equals the current resource name, that name comparison alone does not
+trigger an update, so no PATCH is sent. This is intentional: renaming a resource to
+its own name is a no-op. If another requested writable field differs,
+`_should_update()` still returns `True` and the update sends a PATCH.
 
 ---
 
