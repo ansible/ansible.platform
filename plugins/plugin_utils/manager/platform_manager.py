@@ -533,7 +533,13 @@ class PlatformService(BaseAPIClient):
         url = f"{self.base_url}{endpoint}"
 
         if query_params:
-            url = f"{url}?{urlencode(query_params)}"
+            # requests omits None and empty-list values. Preserve explicit
+            # filters so an unset variable cannot widen a lookup to all objects.
+            normalized_params = {
+                key: "None" if value is None else "[]" if isinstance(value, list) and not value else value
+                for key, value in query_params.items()
+            }
+            url = f"{url}?{urlencode(normalized_params)}"
 
         return url
 

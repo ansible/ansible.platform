@@ -1,0 +1,2 @@
+bugfixes:
+  - Preserve ``None`` and empty-list lookup filters instead of allowing the HTTP client to omit them and widen the result set (BUG-20261214-320).
