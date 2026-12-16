@@ -249,7 +249,7 @@ class DirectHTTPClient(BaseAPIClient):
                 logger.info("DirectHTTPClient: OAuth token configured")
             elif username and password:
                 # Basic authentication - just set header
-                basic_str = base64.b64encode(f"{username}:{password}".encode("ascii"))
+                basic_str = base64.b64encode(f"{username}:{password}".encode("utf-8"))
                 header = {"Authorization": f"Basic {basic_str.decode('ascii')}"}
                 self.session.headers.update(header)
                 self._last_auth_error = None

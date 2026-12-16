@@ -1,0 +1,2 @@
+ bugfixes:
+  - Encode Basic authentication credentials as UTF-8 and surface authentication setup failures instead of continuing unauthenticated (BUG-20261214-064).

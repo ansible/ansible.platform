@@ -103,7 +103,12 @@ class PlatformService(BaseAPIClient):
         except Exception as e:
             logger.error("PlatformService: Authentication failed: %s", e)
             self._last_auth_error = e
-            # Continue anyway - some operations might work without auth
+            raise AuthenticationError(
+                message=f"Authentication setup failed: {e}",
+                operation="authenticate",
+                resource="auth",
+                details={},
+            ) from e
 
         gw_version = self.get_api_version("gateway")
         self.session.headers.update({"X-API-Version": str(gw_version)})
@@ -265,7 +270,7 @@ class PlatformService(BaseAPIClient):
                     self._last_auth_error = e
                     raise ValueError(f"Authentication error with token: {e}") from e
             elif username and password:
-                basic_str = base64.b64encode(f"{username}:{password}".encode("ascii"))
+                basic_str = base64.b64encode(f"{username}:{password}".encode("utf-8"))
                 header = {"Authorization": f"Basic {basic_str.decode('ascii')}"}
                 self.session.headers.update(header)
                 try:

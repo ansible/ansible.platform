@@ -253,7 +253,7 @@ class PlatformService(BaseAPIClient):
             elif username and password:
                 # Basic authentication
                 basic_str = base64.b64encode(
-                    f"{username}:{password}".encode("ascii")
+                    f"{username}:{password}".encode("utf-8")
                 )
                 header = {"Authorization": f"Basic {basic_str.decode('ascii')}"}
                 self.session.headers.update(header)

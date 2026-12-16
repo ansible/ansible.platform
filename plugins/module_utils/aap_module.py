@@ -191,7 +191,7 @@ class AAPModule(AnsibleModule):
                 self.fail_json(msg="Authentication with cookie error: {error}".format(error=e))
         elif self.username and self.password:
             try:
-                basic_str = base64.b64encode("{0}:{1}".format(self.username, self.password).encode("ascii"))
+                basic_str = base64.b64encode("{0}:{1}".format(self.username, self.password).encode("utf-8"))
                 header = {"Authorization": "Basic {0}".format(basic_str.decode("ascii"))}
                 self.make_request("GET", url)
                 self.session.headers.update(header)
