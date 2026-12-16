@@ -26,7 +26,7 @@ from .config import GatewayConfig
 from .credential_manager import get_credential_manager
 from .exceptions import APIError, AuthenticationError, format_error_response_body
 from .idempotency import canonical_json_object
-from .retry import RetryConfig, retry_on_failure
+from .retry import SINGLE_ATTEMPT_METHODS, RetryConfig, retry_on_failure
 from .types import TransformContext, build_endpoint_request
 
 logger = logging.getLogger(__name__)
@@ -269,8 +269,7 @@ class DirectHTTPClient(BaseAPIClient):
         """Send a request, applying the configured policy to eligible methods."""
         policy = retry_config if retry_config is not None else self.retry_config
         send = self._request_with_auth_recovery
-        if policy is not None and policy.max_attempts > 1 and method.upper() != "POST":
-            # HTTP status errors are already classified by the transport.
+        if policy is not None and policy.max_attempts > 1 and method.upper() not in SINGLE_ATTEMPT_METHODS:
             network_errors = (AnsibleConnectionError, ConnectionError, TimeoutError, URLError)
             send = retry_on_failure(config=policy, retryable_exceptions=network_errors)(send)
         return send(method, url, operation=operation, resource=resource, **kwargs)
@@ -791,17 +790,8 @@ class DirectHTTPClient(BaseAPIClient):
         request_service = request_path.split("/", maxsplit=3)[2] if request_path.startswith("/api/") else service
         resource = "settings" if self._is_gateway_settings_endpoint(request_service, request_path) else endpoint
         response = self._make_request("GET", url, operation="search", resource=resource)
-        try:
-            response_body = response.read()
-            response_data = json.loads(response_body) if response_body else {}
-        except Exception:
-            # Callers with return_all=True (e.g. manage_associations) diff this
-            # result's "results" against desired state to decide what to
-            # associate/disassociate — silently treating a parse failure as an
-            # empty page would make that diff wrong. Fail loudly instead.
-            if return_all:
-                raise
-            response_data = {}
+        response_body = response.read()
+        response_data = json.loads(response_body) if response_body else {}
 
         if not return_all:
             return response_data

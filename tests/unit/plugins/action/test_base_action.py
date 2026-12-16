@@ -780,7 +780,7 @@ def _make_resource_action(module, args=None, check_mode=False):
         "controller_credential",
         "controller_credential_type",
         "controller_project",
-        "credential_input_source",
+        "controller_credential_input_source",
         "decision_environment",
         "eda_controller_token",
         "eda_credential",
