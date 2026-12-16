@@ -416,9 +416,9 @@ class DirectHTTPClient(BaseAPIClient):
 
             # For other HTTP errors, raise appropriate exception
             try:
-                response_body = he.read() if hasattr(he, "read") else str(he)
+                response_body = he.read() if hasattr(he, "read") else ""
             except Exception:
-                response_body = str(he)
+                response_body = ""
             raise APIError(
                 message=f"API request failed: HTTP {he.code}",
                 operation=operation,
