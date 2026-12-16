@@ -108,9 +108,7 @@ class TestDirectClientEnforcedUpdate:
         client._execute_operations = capture_execute
 
         ansible_data = _StubAPI(id=5, name="res", description="new")
-        client._update_resource(
-            ansible_data, _StubMixin, _context(enforced=True, explicit_null_fields=frozenset({"organization", "credential"}))
-        )
+        client._update_resource(ansible_data, _StubMixin, _context(enforced=True, explicit_null_fields=frozenset({"organization", "credential"})))
 
         assert "organization" in captured["fields_to_null"]
         assert "credential" in captured["fields_to_null"]

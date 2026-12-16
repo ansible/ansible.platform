@@ -1064,7 +1064,7 @@ class DirectHTTPClient(BaseAPIClient):
         """Delete resource."""
         # Get the resource ID
         resource_id = getattr(ansible_data, "id", None)
-        if not resource_id:
+        if not resource_id or (isinstance(resource_id, str) and not str(resource_id).strip()):
             raise ValueError("Resource ID required for delete operation")
 
         # Get endpoint operations from mixin
