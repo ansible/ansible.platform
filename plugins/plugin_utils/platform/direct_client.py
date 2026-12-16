@@ -350,17 +350,23 @@ class DirectHTTPClient(BaseAPIClient):
                 logger.info("DirectHTTPClient: Response received: status=%s", status)
             except BaseException as open_err:
                 # Catch ALL exceptions including SystemExit, KeyboardInterrupt, etc.
-                if not sensitive_payload:
+                if resource == "settings":
+                    logger.error("DirectHTTPClient: settings request failed: %s", type(open_err).__name__)
+                elif not sensitive_payload:
                     logger.error("DirectHTTPClient: session.open() raised exception: %s: %s", type(open_err).__name__, open_err)
                     logger.error("DirectHTTPClient: session.open() traceback: %s", traceback.format_exc())
                 # Re-raise to let upper-level handlers deal with it
                 raise
         except SSLValidationError as ssl_err:
-            if not sensitive_payload:
+            if resource == "settings":
+                logger.error("DirectHTTPClient: settings request failed: %s", type(ssl_err).__name__)
+            elif not sensitive_payload:
                 logger.error("DirectHTTPClient: SSL validation error: %s", ssl_err)
             raise
         except AnsibleConnectionError as con_err:
-            if not sensitive_payload:
+            if resource == "settings":
+                logger.error("DirectHTTPClient: settings request failed: %s", type(con_err).__name__)
+            elif not sensitive_payload:
                 logger.error("DirectHTTPClient: Connection error: %s", con_err)
             raise
         except HTTPError as he:
@@ -423,7 +429,9 @@ class DirectHTTPClient(BaseAPIClient):
                 status_code=he.code,
             )
         except Exception as e:
-            if not sensitive_payload:
+            if resource == "settings":
+                logger.error("DirectHTTPClient: settings request failed: %s", type(e).__name__)
+            elif not sensitive_payload:
                 logger.error("DirectHTTPClient: HTTP request failed: %s", e)
                 logger.error("DirectHTTPClient: Traceback: %s", traceback.format_exc())
             raise
@@ -778,7 +786,10 @@ class DirectHTTPClient(BaseAPIClient):
         if not endpoint.startswith("/api/") and not endpoint.endswith("/"):
             endpoint = f"{endpoint}/"
         url = self._build_url(endpoint, query_params, service=service)
-        response = self._make_request("GET", url, operation="search", resource=endpoint)
+        request_path = urlparse(url).path
+        request_service = request_path.split("/", maxsplit=3)[2] if request_path.startswith("/api/") else service
+        resource = "settings" if self._is_gateway_settings_endpoint(request_service, request_path) else endpoint
+        response = self._make_request("GET", url, operation="search", resource=resource)
         response_body = response.read()
         response_data = json.loads(response_body) if response_body else {}
 
@@ -795,7 +806,10 @@ class DirectHTTPClient(BaseAPIClient):
             # AAP components may return pagination links as relative paths.
             # Request.open() requires an absolute URL, so resolve against the gateway.
             next_url = urljoin(self.base_url, response_data["next"])
-            response = self._make_request("GET", next_url, operation="search", resource=endpoint)
+            next_path = urlparse(next_url).path
+            next_service = next_path.split("/", maxsplit=3)[2] if next_path.startswith("/api/") else service
+            next_resource = "settings" if self._is_gateway_settings_endpoint(next_service, next_path) else endpoint
+            response = self._make_request("GET", next_url, operation="search", resource=next_resource)
             response_body = response.read()
             response_data = json.loads(response_body) if response_body else {}
             all_results.extend(response_data.get("results", []))
@@ -911,7 +925,8 @@ class DirectHTTPClient(BaseAPIClient):
             return result
 
         except Exception as e:
-            logger.error("Operation %s on %s failed: %s", operation, module_name, e)
+            error_detail = type(e).__name__ if module_name == "settings" else e
+            logger.error("Operation %s on %s failed: %s", operation, module_name, error_detail)
             raise
 
     # CRUD operation methods (shared logic - same as PlatformService)
@@ -1121,7 +1136,8 @@ class DirectHTTPClient(BaseAPIClient):
             url = self._build_url(get_op.path, service=context.service, api_version=context.api_version)
             with self._lock:
                 self._http_request_count += 1
-            request_kwargs = {"operation": "find", "resource": mixin_class.__name__}
+            resource = "settings" if self._is_gateway_settings_endpoint(context.service, get_op.path) else mixin_class.__name__
+            request_kwargs = {"operation": "find", "resource": resource}
             if get_op.method.upper() == "POST" and get_op.fields:
                 api_data = mixin_class.from_ansible_data(ansible_data, context)
                 request_kwargs["json"] = {f: getattr(api_data, f) for f in get_op.fields if getattr(api_data, f, None) is not None}
@@ -1299,6 +1315,10 @@ class DirectHTTPClient(BaseAPIClient):
                 logger.info("DirectHTTPClient: Skipping secondary operation %s (no data to send)", op_name)
                 continue
 
+            resource = "settings" if self._is_gateway_settings_endpoint(context.service, endpoint_op.path) else None
+            if resource is None:
+                resource = endpoint_op.path.split("/")[-2] if "/" in endpoint_op.path else "unknown"
+
             try:
                 # Increment HTTP request counter (thread-safe)
                 with self._lock:
@@ -1309,7 +1329,7 @@ class DirectHTTPClient(BaseAPIClient):
                     url,
                     json=request_data,
                     operation=op_name,
-                    resource=endpoint_op.path.split("/")[-2] if "/" in endpoint_op.path else "unknown",
+                    resource=resource,
                     **request_options,
                 )
 
@@ -1319,6 +1339,13 @@ class DirectHTTPClient(BaseAPIClient):
             except Exception as e:
                 if endpoint_op.sensitive_payload:
                     raise APIError.from_sensitive_response(e, op_name) from None
+                if self._is_gateway_settings_endpoint(context.service, endpoint_op.path):
+                    logger.error("DirectHTTPClient: Gateway settings API call failed: %s", type(e).__name__)
+                    response = getattr(e, "response", None)
+                    status = getattr(e, "status_code", None) or getattr(response, "status", getattr(response, "code", None))
+                    if status is not None:
+                        logger.error("DirectHTTPClient: Gateway settings response status: %s", status)
+                    raise
                 logger.error("DirectHTTPClient: API call failed: %s", e)
                 if hasattr(e, "code"):
                     logger.error("Response status: %s", e.code)
@@ -1380,7 +1407,10 @@ class DirectHTTPClient(BaseAPIClient):
         if retry_config is not None:
             kwargs["retry_config"] = retry_config
 
-        response = self._make_request(method.upper(), url, operation="direct_request", resource=path, **kwargs)
+        request_path = urlparse(url).path
+        request_service = request_path.split("/", maxsplit=3)[2] if request_path.startswith("/api/") else "gateway"
+        resource = "settings" if self._is_gateway_settings_endpoint(request_service, request_path) else path
+        response = self._make_request(method.upper(), url, operation="direct_request", resource=resource, **kwargs)
         try:
             response_body = response.read()
             return json.loads(response_body) if response_body else {}

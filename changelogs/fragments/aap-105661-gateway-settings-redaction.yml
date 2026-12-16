@@ -1,0 +1,8 @@
+---
+bugfixes:
+  - >-
+    ``settings`` - Redact sensitive Gateway setting values in task results and prevent
+    error output from exposing exception details that could contain submitted secrets.
+    Preserve documented non-secret settings in results
+    (https://issues.redhat.com/browse/AAP-105661).
+...
