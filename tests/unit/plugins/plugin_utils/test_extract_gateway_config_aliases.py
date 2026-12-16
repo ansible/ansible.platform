@@ -276,3 +276,19 @@ def test_invalid_retry_setting(option, value):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_environment_credentials_take_precedence_over_fact_token():
+    """A token fact must not replace complete credentials from the environment."""
+    cfg = extract_gateway_config(
+        task_args={},
+        host_vars={"aap_token": {"token": "read-only"}},
+        environment={
+            "AAP_HOSTNAME": "https://gw.example",
+            "AAP_USERNAME": "admin",
+            "AAP_PASSWORD": "secret",
+        },
+    )
+    assert cfg.username == "admin"
+    assert cfg.password == "secret"
+    assert cfg.oauth_token is None

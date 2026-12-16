@@ -325,20 +325,13 @@ def extract_gateway_config(
         or _env_first(environment, "password")
     )
 
-    # Only credentials given explicitly in the task or inventory suppress the
-    # token fallbacks below.  Environment credentials must NOT, because the
-    # environment ranks below inventory: an exported GATEWAY_USERNAME left over
-    # in a developer shell would otherwise discard an inventory aap_token and
-    # leave a username with no password and no token.
+    # Any complete username/password pair is explicit, regardless of whether
+    # it came from task arguments, inventory, or the environment.  In
+    # particular, an ``aap_token`` fact created by the token module must not
+    # replace credentials supplied through AAP_USERNAME/AAP_PASSWORD.
     has_explicit_credentials = bool(
-        task_args.get("aap_username")
-        or task_args.get("gateway_username")
-        or host_vars.get("aap_username")
-        or host_vars.get("gateway_username")
-        or task_args.get("aap_password")
-        or task_args.get("gateway_password")
-        or host_vars.get("aap_password")
-        or host_vars.get("gateway_password")
+        (task_args.get("aap_username") or task_args.get("gateway_username") or host_vars.get("aap_username") or host_vars.get("gateway_username") or _env_first(environment, "username"))
+        and (task_args.get("aap_password") or task_args.get("gateway_password") or host_vars.get("aap_password") or host_vars.get("gateway_password") or _env_first(environment, "password"))
     )
     gateway_token_raw = (
         task_args.get("aap_token")

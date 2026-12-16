@@ -1,0 +1,2 @@
+bugfixes:
+  - Prevent token facts from overriding complete username/password credentials supplied through environment variables (BUG-20261214-029).
