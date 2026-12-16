@@ -1,2 +1,2 @@
 bugfixes:
-  - Honor ``ansible_host``, ``ansible_user``, and ``ansible_password`` for the Platform HTTP connection (BUG-20261214-077).
+  - Ensure generic ``ansible_host``, ``ansible_user``, and ``ansible_password`` inventory variables are not mistakenly used as Platform connection settings (BUG-20261214-077).

@@ -320,17 +320,17 @@ if __name__ == "__main__":
     unittest.main()
 
 
-def test_ansible_connection_vars_are_supported():
-    """The HTTP connection accepts standard ansible_host credentials."""
+def test_generic_ansible_connection_vars_are_ignored():
+    """ansible_host/user/password are SSH vars, not gateway connection vars."""
     cfg = extract_gateway_config(
-        task_args={},
+        task_args={"aap_hostname": "https://gateway.example"},
         host_vars={
-            "ansible_host": "https://gateway.example",
-            "ansible_user": "admin",
-            "ansible_password": "secret",
+            "ansible_host": "https://wrong.example",
+            "ansible_user": "wrong_user",
+            "ansible_password": "wrong_pass",
         },
         environment={},
     )
     assert cfg.base_url == "https://gateway.example"
-    assert cfg.username == "admin"
-    assert cfg.password == "secret"
+    assert cfg.username is None
+    assert cfg.password is None
