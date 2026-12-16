@@ -641,7 +641,12 @@ class BaseResourceActionPlugin(ActionBase):
         # present, even when its value is None. Normal resource payloads omit
         # None, so treat it as absent during validation; composite imports opt
         # into restoring explicitly supplied nulls after validation below.
-        validation_args = {key: value for key, value in self._task.args.items() if value is not None}
+        documented_fields = argspec.get("argument_spec", {})
+        validation_args = {
+            key: value
+            for key, value in self._task.args.items()
+            if value is not None and (key not in self._READ_ONLY_FIELDS or key in documented_fields)
+        }
         validated_input = self._validate_data(validation_args, argspec, "input")
         validated_params = dict(validated_input.validated_parameters)
         # Ansible retains supplied aliases alongside their canonical names.
