@@ -359,6 +359,7 @@ class BaseResourceActionPlugin(ActionBase):
             "aap_ca_bundle",
             "gateway_ca_bundle",
             "ansible_platform_ca_bundle",
+            "persistent_manager_idle_timeout",
         }
     )
     _ANSIBLE_DIRECTIVES = frozenset({"state", "new_name"})
