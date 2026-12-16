@@ -59,28 +59,6 @@ def test_equivalent_variables_do_not_update_existing_host():
     assert manager.execute.call_args.kwargs["operation"] == "find"
 
 
-def test_enforced_equivalent_variables_return_nested_fields_only():
-    action = _make_action({"z": 2, "a": 1}, state="enforced")
-    manager = MagicMock()
-    current_host = {
-        "id": 17,
-        "name": "web-1",
-        "inventory": "10",
-        "variables": '{"a": 1, "z": 2}',
-    }
-    manager.execute.return_value = current_host
-
-    result = _run_action(action, manager)
-
-    assert result == {
-        "changed": False,
-        "failed": False,
-        "host": current_host,
-    }
-    manager.execute.assert_called_once()
-    assert manager.execute.call_args.kwargs["operation"] == "find"
-
-
 def test_changed_variables_update_existing_host():
     action = _make_action({"z": 3, "a": 1})
     manager = MagicMock()

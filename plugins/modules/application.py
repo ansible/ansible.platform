@@ -70,12 +70,6 @@ options:
         - The URL of the application.
       type: str
       required: False
-    state:
-      description:
-        - Desired state of the resource.
-      default: "present"
-      choices: ["present", "absent", "exists", "enforced"]
-      type: str
     pkce_required:
       description:
         - When True, clients must use PKCE (send code_challenge) when requesting authorization codes for this application.
@@ -91,7 +85,9 @@ options:
       type: str
       required: False
 
-extends_documentation_fragment: ansible.platform.auth
+extends_documentation_fragment:
+  - ansible.platform.state_crud
+  - ansible.platform.auth
 """
 
 EXAMPLES = """
@@ -132,7 +128,7 @@ application:
     Flat top-level aliases for this resource are deprecated in collection
     version 2026.12. Use the nested resource fields instead. Flat aliases
     will be removed in the next major collection series.
-  returned: when state is present, exists, or enforced
+  returned: when state is present or exists
   type: dict
   contains:
     id:
@@ -183,7 +179,7 @@ client_id:
     with no round-trip-safe nested equivalent. This flat field is deprecated
     in collection version 2026.12 and will be removed in the next major
     collection series.
-  returned: when state is present, exists, or enforced, and the API response includes it
+  returned: when a successful write response includes it
   type: str
 
 client_secret:

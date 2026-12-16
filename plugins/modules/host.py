@@ -66,7 +66,7 @@ seealso:
   - module: awx.awx.host
 
 extends_documentation_fragment:
-  - ansible.platform.state
+  - ansible.platform.state_crud
   - ansible.platform.auth
 ...
 """
@@ -120,11 +120,10 @@ host:
   description: >
     The host resource as it exists after the operation.
     Contains only the fields accepted as module input (argspec fields) plus C(id).
-
     Flat top-level aliases for this resource are deprecated in collection
     version 2026.12. Use the nested resource fields instead. Flat aliases
     will be removed in the next major collection series.
-  returned: when state is present, exists, or enforced
+  returned: when state is present or exists
   type: dict
   contains:
     id:

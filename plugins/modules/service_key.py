@@ -16,7 +16,8 @@ short_description: Edit an existing gateway service key.
 description:
     - Edit an existing automation platform gateway service key.
     - Gateway no longer supports creating service keys through its API.
-    - If C(present) or C(enforced) is used with a missing key, the module attempts to create it and Gateway returns an error.
+    - If C(present) is used with a missing key, the module attempts to create it and Gateway returns an error.
+    - Deprecated creation parameters are ignored when editing an existing key.
 options:
     name:
       required: true
@@ -30,8 +31,34 @@ options:
       description:
       - flag for setting the active state of the Service Key
       - defaults to true by API
+    service_cluster:
+      description:
+      - The name or ID of the Service Cluster.
+      - Deprecated. This parameter is ignored and will be removed in ansible.platform 4.0.0.
+      type: str
+    algorithm:
+      type: str
+      description:
+      - Algorithm to use for this Service Key.
+      - Deprecated. This parameter is ignored and will be removed in ansible.platform 4.0.0.
+      choices: ["HS256", "HS384", "HS512"]
+    secret:
+      type: str
+      description:
+      - Secret to use for this Service Key.
+      - Deprecated. This parameter is ignored and will be removed in ansible.platform 4.0.0.
+    secret_length:
+      type: int
+      description:
+      - Number of random bytes in the secret.
+      - Deprecated. This parameter is ignored and will be removed in ansible.platform 4.0.0.
+    mark_previous_inactive:
+      type: bool
+      description:
+      - If true, any other secret keys for this service become inactive.
+      - Deprecated. This parameter is ignored and will be removed in ansible.platform 4.0.0.
 extends_documentation_fragment:
-- ansible.platform.state
+- ansible.platform.state_crud
 - ansible.platform.auth
 """
 
@@ -66,7 +93,7 @@ service_key:
     Flat top-level aliases for this resource are deprecated in collection
     version 2026.12. Use the nested resource fields instead. Flat aliases
     will be removed in the next major collection series.
-  returned: when state is present, exists, or enforced
+  returned: when state is present or exists
   type: dict
   contains:
     id:
@@ -85,7 +112,7 @@ secret:
     flat only, with no round-trip-safe nested equivalent. This flat field is
     deprecated in collection version 2026.12 and will be removed in the next
     major collection series.
-  returned: when state is present, exists, or enforced, and the API response includes it
+  returned: when a successful write response includes it
   type: str
 ...
 """

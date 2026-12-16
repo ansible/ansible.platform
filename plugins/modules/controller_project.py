@@ -188,7 +188,7 @@ seealso:
   - module: awx.awx.project
 
 extends_documentation_fragment:
-  - ansible.platform.state
+  - ansible.platform.state_crud
   - ansible.platform.auth
 ...
 """
@@ -277,11 +277,10 @@ changed:
 controller_project:
   description: >
     The project resource as it exists after the operation.
-
     Flat top-level aliases for this resource are deprecated in collection
     version 2026.12. Use the nested resource fields instead. Flat aliases
     will be removed in the next major collection series.
-  returned: when state is present, exists, or enforced
+  returned: when state is present or exists
   type: dict
   contains:
     id:

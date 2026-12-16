@@ -59,7 +59,6 @@ options:
       - Metadata for the credential input source lookup.
       - The contents depend on the source credential type
         (e.g. vault path, secret key).
-      - Omitting this option during an update preserves stored metadata, including in C(enforced) state.
     type: dict
 
   organization:
@@ -75,7 +74,7 @@ seealso:
   - module: ansible.platform.controller_credential_input_source
 
 extends_documentation_fragment:
-  - ansible.platform.state
+  - ansible.platform.state_crud
   - ansible.platform.auth
 ...
 """
@@ -127,11 +126,10 @@ changed:
 eda_credential_input_source:
   description: >
     The credential input source resource as it exists after the operation.
-
     Flat top-level aliases for this resource are deprecated in collection
     version 2026.12. Use the nested resource fields instead. Flat aliases
     will be removed in the next major collection series.
-  returned: when state is present, exists, or enforced
+  returned: when state is present or exists
   type: dict
   contains:
     id:

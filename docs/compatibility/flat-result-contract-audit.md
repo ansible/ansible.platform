@@ -21,10 +21,11 @@ The source snapshots reviewed were:
 For the standard Gateway resources, the retained aliases depend on the operation:
 
 - `state: exists`: top-level `id` only.
-- Successful create or update, including writes triggered by `state: enforced`:
+- Successful create or update:
   top-level `id` and the shipped writable resource fields returned by the
   formatter, such as `description`, `first_name`, or `configuration`. This
   includes the legacy create `name` alias when the response has an identity field.
+  Gateway modules that support `state: enforced` use the same aliases on writes.
 - Present with no update needed: the resource is nested, including its `id`.
 - Successful real delete: top-level `id`.
 - Check-mode update: top-level `id`; check-mode create and delete did not add
