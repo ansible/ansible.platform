@@ -40,8 +40,8 @@
   ansible.builtin.assert:
     that:
       - not token_result.failed
-      - token_result.token is defined
-      - token_result.token.id is defined
+      - token_result.ansible_facts.aap_token.token is defined
+      - token_result.ansible_facts.aap_token.id is defined
     fail_msg: "Token creation with vault-like credentials failed"
     success_msg: "Token creation with vault-like credentials succeeded"
 
@@ -49,7 +49,7 @@
   ansible.platform.organization:
     aap_hostname: "{{ aap_hostname }}"
     aap_validate_certs: "{{ aap_validate_certs }}"
-    aap_token: "{{ token_result.token }}"
+    aap_token: "{{ token_result.ansible_facts.aap_token }}"
     # Note: Even though using token auth, username/password still exist
     # in playbook variables. This scenario triggered the vault bug.
     name: "{{ organization_name }}"
@@ -70,7 +70,7 @@
     aap_validate_certs: "{{ aap_validate_certs }}"
     aap_username: "{{ aap_username | string }}"
     aap_password: "{{ aap_password | string }}"
-    existing_token_id: "{{ token_result.token.id }}"
+    existing_token_id: "{{ token_result.ansible_facts.aap_token.id }}"
     state: absent
-  when: token_result.token.id is defined
+  when: token_result.ansible_facts.aap_token.id is defined
 ...

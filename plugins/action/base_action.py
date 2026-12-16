@@ -262,10 +262,7 @@ class BaseResourceActionPlugin(ActionBase):
     MODEL_CLASS = None  # type: Optional[type]
     LOOKUP_FIELD = "name"
 
-    # Modules whose earlier implementations returned flat resource results. These are
-    # intentionally module-specific: service membership alone does not prove a
-    # historical return contract. Gateway write results also have aliases from
-    # the shipped stable-2.7 action plugin, listed separately below.
+    # Modules whose earlier implementations returned flat resource results.
     _FLAT_RESULT_COMPAT_MODULES = {
         "gateway": frozenset(
             {
@@ -322,8 +319,9 @@ class BaseResourceActionPlugin(ActionBase):
         ),
     }
 
-    # stable-2.7 spread the formatted resource fields on successful Gateway writes.
-    # Role assignments used custom result builders, including for single assignments.
+    # Gateway write aliases follow the shipped stable-2.7 contract. The audit in
+    # docs/compatibility/flat-result-contract-audit.md pins the release.
+    # Role assignments used custom result builders.
     _FLAT_RESULT_GATEWAY_WRITE_MODULES = (_FLAT_RESULT_COMPAT_MODULES["gateway"] - {"role_team_assignment", "role_user_assignment"}) | {"feature_flag"}
 
     # Custom Gateway assignment helpers used create_if_needed() rather than
@@ -1500,17 +1498,16 @@ class BaseResourceActionPlugin(ActionBase):
         if self.MODULE_NAME not in self._FLAT_RESULT_COMPAT_MODULES.get(service, ()):
             return {}
         if service == "gateway" and operation == "unchanged":
-            # The shared stable-2.7 no-op path kept the resource nested.
+            # The shipped Gateway no-op result kept the resource nested.
             return {}
         task_args = getattr(self._task, "args", {})
         if isinstance(task_args, dict) and task_args.get("state") in {"enforced", "merged"}:
-            # These states had no earlier flat-result contract.
+            # Gateway enforced writes add their shipped aliases when formatting the write response.
             return {}
 
         if self.MODULE_NAME == "role_team_assignment" and operation == "assignment_objects":
-            # stable-2.7 copied the cleaned first assignment, including its
-            # human-readable selectors. The receiving team's organization was
-            # added later as a lookup input.
+            # The shipped team assignment list copied the cleaned first assignment.
+            # The receiving team's organization was added later as a lookup input.
             fields = {"id", "role_definition", "team", "team_ansible_id", "object_id", "object_ansible_id", "object_name", "object_type"}
             return {key: manager_result[key] for key in fields if key in manager_result}
 

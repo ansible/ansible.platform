@@ -17,8 +17,7 @@
 #   - role_user_assignment: create id/summary_fields when returned
 #   - role_team_assignment: assignment_objects returns the first assignment flat
 #   - application: id/name plus client_id/client_secret when returned
-#   - token: no flat-result compatibility aliases; token data is also exposed
-#     through the documented ansible_facts.aap_token value
+#   - token: flat create fields and the documented ansible_facts.aap_token fact
 # ---------------------------------------------------------------------------
 
 - name: Generate a unique test ID for this run
@@ -416,7 +415,7 @@
         fail_msg: "REGRESSION: app.client_id flat key missing"
 
     # ==========================================================================
-    # 9. TOKEN — token data is exposed through ansible_facts.aap_token
+    # 9. TOKEN — flat create fields and ansible_facts.aap_token
     # ==========================================================================
 
     - name: "[token] Create personal access token"
@@ -431,18 +430,19 @@
       ansible.builtin.assert:
         that: tok is changed
 
-    - name: "[token] Assert token value is available through the documented fact"
+    - name: "[token] Assert the flat token value matches the documented fact"
       ansible.builtin.assert:
         that:
-          - tok.ansible_facts.aap_token.token is defined
-          - tok.ansible_facts.aap_token.token | length > 0
-          - tok.token is mapping
-          - tok.token.token == tok.ansible_facts.aap_token.token
-          - "'id' not in tok"
+          - tok.token is string
+          - tok.token | length > 0
+          - tok.token == tok.ansible_facts.aap_token.token
 
-    - name: "[token] Assert token metadata is available through the documented fact"
+    - name: "[token] Assert flat metadata matches the documented fact"
       ansible.builtin.assert:
         that:
+          - tok.id == tok.ansible_facts.aap_token.id
+          - tok.description == tok.ansible_facts.aap_token.description
+          - tok.scope == tok.ansible_facts.aap_token.scope
           - tok.ansible_facts.aap_token.description == "Flat-result compatibility regression token"
           - tok.ansible_facts.aap_token.scope == "read write"
 

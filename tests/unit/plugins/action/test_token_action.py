@@ -1,4 +1,4 @@
-"""Tests for legacy token deletion constraints."""
+"""Tests for token results and deletion constraints."""
 
 import unittest
 from types import SimpleNamespace
@@ -73,16 +73,17 @@ class TestTokenDeleteValidation(unittest.TestCase):
 
 
 class TestTokenCreateResult(unittest.TestCase):
-    def test_create_keeps_response_nested_and_sets_documented_fact(self):
-        manager_result = {
+    def test_create_keeps_shipped_flat_fields_and_sets_documented_fact(self):
+        token_fact = {
             "id": 42,
-            "token": "private-token-value",
+            "token": "mock-token",
             "description": "test token",
             "scope": "read write",
             "created": "2026-01-01T00:00:00Z",
             "modified": "2026-01-01T00:00:00Z",
             "url": "/api/gateway/v1/tokens/42/",
         }
+        flat_fields = {**token_fact, "application": "7"}
         action = ActionModule.__new__(ActionModule)
         action._task = MagicMock()
         action._task.args = {"state": "present"}
@@ -90,7 +91,7 @@ class TestTokenCreateResult(unittest.TestCase):
         action._display = MagicMock()
         action._display.verbosity = 0
         manager = MagicMock()
-        manager.execute.return_value = manager_result
+        manager.execute.return_value = {**flat_fields, "state": "present", "changed": True}
         action._get_or_spawn_manager = MagicMock(return_value=(manager, None))
 
         with patch.object(ActionBase, "run", return_value={}):
@@ -104,8 +105,8 @@ class TestTokenCreateResult(unittest.TestCase):
         expected_result = {
             "changed": True,
             "failed": False,
-            "token": manager_result,
-            "ansible_facts": {"aap_token": manager_result},
+            **flat_fields,
+            "ansible_facts": {"aap_token": token_fact},
             "_ansible_facts_cacheable": False,
         }
         self.assertEqual(result, expected_result)

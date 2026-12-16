@@ -155,11 +155,14 @@ class ActionModule(BaseResourceActionPlugin):
                     "url": manager_result.get("url"),
                 }
 
+                # Preserve the shipped scalar token and flat metadata during deprecation.
+                # The aap_token fact is the structured result for playbooks.
+                flat_fields = {key: value for key, value in manager_result.items() if key not in {"state", "changed", "failed"}}
                 result.update(
                     {
                         "changed": True,
                         "failed": False,
-                        self.MODULE_NAME: manager_result,
+                        **flat_fields,
                         "ansible_facts": {"aap_token": aap_token},
                         "_ansible_facts_cacheable": False,
                     }

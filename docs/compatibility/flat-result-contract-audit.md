@@ -3,13 +3,14 @@
 This inventory records which resource fields remain at the result's top level
 during the 2026.12 deprecation period, based on shipped Gateway action plugins
 and the source implementations used for the Controller and EDA migrations.
-Use the nested resource key in playbooks.
+Use the nested resource key or the module's documented Ansible fact in playbooks.
 
 The source snapshots reviewed were:
 
 - Gateway writes and no-op results: `ansible.platform` `v2.7.20260930` on `stable-2.7`,
-  `plugins/action/base_action.py`. The original helper aliases were audited
-  against `stable-2.6`, commit `532cd8d6d4298ccdb0632e2bb7dfc508bcd24cb0`.
+  `plugins/action/base_action.py` and the custom token and team assignment actions.
+  The original helper aliases were audited against `stable-2.6`, commit
+  `532cd8d6d4298ccdb0632e2bb7dfc508bcd24cb0`.
 - Controller: AWX collection commit
   `72a1922a9cdc7c877c91d2e97d0c53ed34b437f4`.
 - EDA: `ansible.eda` snapshot
@@ -56,8 +57,10 @@ There are several additional Gateway return details:
   create can return `id` and `summary_fields`, plus `name` if the response
   has an identity field. The unchanged and `state: exists` paths omit those
   aliases.
-- `settings` has a custom settings result, and `token` returns its token under
-  `ansible_facts`; neither follows the resource alias contract above.
+- `settings` has a custom settings result.
+- `token` preserves the shipped flat create result, including the scalar
+  `token`, `id`, `description`, and `scope`. These fields are deprecated in
+  2026.12. Use `result.ansible_facts.aap_token` for the token and its metadata.
 - `feature_flag` uses the `stable-2.7` write path for updates. It retains
   `id`, `name`, and `value` at the top level of successful update results.
 
@@ -71,7 +74,7 @@ for these modules:
 - `controller_credential`
 - `controller_credential_type`
 - `controller_project`
-- `credential_input_source`
+- `controller_credential_input_source`
 - `execution_environment`
 - `group`
 - `host`
