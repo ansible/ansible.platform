@@ -68,7 +68,7 @@ options:
       - Value must be greater or equal to 0
       - Defaults to 0 (by API)
 extends_documentation_fragment:
-- ansible.platform.state
+- ansible.platform.state_crud
 - ansible.platform.auth
 """
 

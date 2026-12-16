@@ -67,7 +67,7 @@ options:
         - For this to work, the field used for the user ID on both authenticators needs to have the same value.
         - This should only be used when migrating users between two authentication mechanisms that share the same user database.
 extends_documentation_fragment:
-- ansible.platform.state
+- ansible.platform.state_crud
 - ansible.platform.auth
 """
 
