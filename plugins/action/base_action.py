@@ -1503,29 +1503,45 @@ class BaseResourceActionPlugin(ActionBase):
             text_reset_only = False
             # ---- present: idempotent create (find -> compare ->  update only if changed) -----
             if operation == "create" and state == "present":
+                find_result = None
                 try:
                     find_result = self._find_existing_resource(manager, resource_data)
-                    if find_result and find_result.get("id"):
-                        desired_update = {key: value for key, value in resource_data.items() if key not in omitted_defaults}
-                        if not self._should_update(desired_update, find_result):
-                            flat_fields, extra_flat = self._format_resource_output(find_result, argspec)
-                            # Nothing changed — return current state without touching API
-                            result.update(
-                                {
-                                    **flat_fields,
-                                    **extra_flat,
-                                    "changed": False,
-                                    "failed": False,
-                                    self.MODULE_NAME: flat_fields,
-                                    "id": find_result.get("id"),
-                                }
-                            )
-                            return result
-                        operation = "update"
-                        resource.id = find_result["id"]
                 except Exception as exc:
                     if not self._is_resource_not_found(exc):
                         raise
+
+                if not find_result or not find_result.get("id"):
+                    rename_target = validated_params.get("new_name")
+                    current_name = resource_data.get(self.LOOKUP_FIELD)
+                    if rename_target and str(rename_target) != str(current_name):
+                        alternate_data = dict(resource_data)
+                        alternate_data[self.LOOKUP_FIELD] = rename_target
+                        try:
+                            find_result = self._find_existing_resource(manager, alternate_data)
+                        except Exception as exc:
+                            if not self._is_resource_not_found(exc):
+                                raise
+                        if find_result and find_result.get("id"):
+                            resource_data[self.LOOKUP_FIELD] = rename_target
+
+                if find_result and find_result.get("id"):
+                    desired_update = {key: value for key, value in resource_data.items() if key not in omitted_defaults}
+                    if not self._should_update(desired_update, find_result):
+                        flat_fields, extra_flat = self._format_resource_output(find_result, argspec)
+                        # Nothing changed — return current state without touching API
+                        result.update(
+                            {
+                                **flat_fields,
+                                **extra_flat,
+                                "changed": False,
+                                "failed": False,
+                                self.MODULE_NAME: flat_fields,
+                                "id": find_result.get("id"),
+                            }
+                        )
+                        return result
+                    operation = "update"
+                    resource.id = find_result["id"]
 
             # ---- absent: find by lookup field to get id --------------------
             if operation == "delete" and not getattr(resource, "id", None):
