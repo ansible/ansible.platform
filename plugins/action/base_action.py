@@ -679,6 +679,25 @@ class BaseResourceActionPlugin(ActionBase):
         effective["inventory_hostname"] = delegate_to
         return effective
 
+    def _template_gateway_task_vars(self, task_vars: dict) -> dict:
+        """Template connection variables read from inventory/play variables."""
+        effective = dict(task_vars)
+        connection_keys = {
+            "aap_hostname", "gateway_hostname", "gateway_url", "ansible_host",
+            "aap_username", "gateway_username", "ansible_user",
+            "aap_password", "gateway_password", "ansible_password",
+            "aap_token", "gateway_token", "aap_validate_certs", "gateway_validate_certs",
+            "validate_certs", "aap_ca_bundle", "gateway_ca_bundle", "ansible_platform_ca_bundle",
+            "aap_request_timeout", "gateway_request_timeout", "request_timeout",
+            "aap_max_retries", "max_retries", "aap_retry_backoff_factor", "retry_backoff_factor",
+        }
+        for key in connection_keys.intersection(effective):
+            try:
+                effective[key] = self._templar.template(effective[key])
+            except Exception as error:
+                self._display.vvvv(f"Could not template connection variable {key}: {error}")
+        return effective
+
     def _get_or_spawn_manager(self, task_vars: dict) -> Tuple[Union["DirectHTTPClient", "ManagerRPCClient"], Optional[Dict[str, Any]]]:
         """
         Dispatcher: Get connection client from the connection plugin.
@@ -731,7 +750,8 @@ class BaseResourceActionPlugin(ActionBase):
         if task_env:
             self._display.vvvv(f"Forwarding {len(task_env)} task-level env var(s) to manager: {list(task_env.keys())}")
 
-        gateway_config = extract_gateway_config(task_args=self._task.args, host_vars=effective_task_vars, environment=ChainMap(task_env, os.environ))
+        templated_task_vars = self._template_gateway_task_vars(effective_task_vars)
+        gateway_config = extract_gateway_config(task_args=self._task.args, host_vars=templated_task_vars, environment=ChainMap(task_env, os.environ))
 
         # DISPATCHER: Delegate to connection plugin's get_client() when available;
         # otherwise support connection: local by spawning an ephemeral manager.
