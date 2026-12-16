@@ -71,7 +71,7 @@ options:
     description:
       - Desired state of the resource.
     type: str
-    choices: ["present", "absent", "exists", "enforced"]
+    choices: ["present", "absent", "exists"]
     default: "present"
 
 seealso:
@@ -121,7 +121,7 @@ changed:
 decision_environment:
   description: >
     The decision environment resource as it exists after the operation.
-  returned: when state is present, exists, or enforced
+  returned: when state is present or exists
   type: dict
   contains:
     id:

@@ -41,7 +41,7 @@ options:
       type: str
 
 extends_documentation_fragment:
-- ansible.platform.state
+- ansible.platform.state_crud
 - ansible.platform.auth
 """
 

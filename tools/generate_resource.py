@@ -54,6 +54,11 @@ _SCALAR_TYPE_MAP = {
 # authoritative source; this set only provides defaults for fields that lack it.
 _READ_ONLY_NAMES = {"id", "created", "modified", "created_by", "modified_by", "related", "summary_fields"}
 
+# ``state: enforced`` is not a generic Gateway capability.  Keep this list
+# explicit so a newly generated Gateway resource defaults to CRUD-only docs
+# until its action plugin and transform implement the enforced contract.
+SUPPORTED_ENFORCED_GATEWAY_RESOURCES = frozenset({"feature_flag", "organization", "role_definition", "team", "user"})
+
 
 def resolve_ref(spec: Dict[str, Any], schema: Dict[str, Any]) -> Dict[str, Any]:
     """Follow a $ref to components/schemas."""
@@ -258,6 +263,8 @@ class ResourceSpec:
         else:
             self.name = raw_name
 
+        self.supports_enforced = self.service_label == "gateway" and self.name in SUPPORTED_ENFORCED_GATEWAY_RESOURCES
+
         # Proper Python class prefix (e.g. "ServiceCluster")
         self.class_prefix = "".join(w.capitalize() for w in self.name.split("_"))
 
@@ -311,6 +318,7 @@ class ResourceSpec:
         lines = [
             f"Resource: {self.name} (tag={self.tag})",
             f"  service     : {self.service_label}",
+            f"  enforced    : {self.supports_enforced}",
             f"  api_version : v{self.api_version}",
             f"  list_path   : {self.list_path}",
             f"  detail_path : {self.detail_path}",
@@ -565,19 +573,7 @@ def gen_module(res: ResourceSpec) -> str:
       type: {ansible_type}
       description: {desc}""")
 
-    opt_lines.append("""\
-    state:
-      description:
-        - Desired state of the resource.
-        - C(present) ensures the resource exists.
-        - C(absent) removes the resource.
-        - C(exists) returns exists=True/False without making changes.
-      type: str
-      default: present
-      choices: [present, absent, exists]""")
-
     opts_block = "\n".join(opt_lines)
-
     return f'''\
 #!/usr/bin/python
 # coding: utf-8 -*-
@@ -601,6 +597,7 @@ options:
 {opts_block}
 
 extends_documentation_fragment:
+  - ansible.platform.{"state" if res.supports_enforced else "state_crud"}
   - ansible.platform.auth
 """
 
@@ -627,6 +624,30 @@ RETURN = """
 
 def gen_action(res: ResourceSpec) -> str:
     """Generate plugins/action/{resource}.py"""
+
+    enforced_operation_block = ""
+    enforced_flag_block = ""
+    if res.supports_enforced:
+        enforced_operation_block = f'''            if operation == "enforced" and not resource.id:
+                try:
+                    find_result = manager.execute(
+                        operation="find",
+                        module_name=self.MODULE_NAME,
+                        ansible_data={{"{res.lookup_field}": getattr(resource, "{res.lookup_field}")}},
+                    )
+                    if find_result and find_result.get("id"):
+                        resource.id = find_result.get("id")
+                    else:
+                        operation = "create"
+                except Exception as exc:
+                    if not self._is_resource_not_found(exc):
+                        raise
+                    operation = "create"
+
+            if operation == "enforced":
+                operation = "update"
+'''
+        enforced_flag_block = '            if operation == "update" and state == "enforced":\n                ansible_data["_platform_enforced"] = True\n'
 
     return f'''\
 #!/usr/bin/env python
@@ -766,13 +787,8 @@ class ActionModule(BaseResourceActionPlugin):
                     }})
                     return result
 
-            if operation == "enforced":
-                operation = "update"
-
-            ansible_data = asdict(resource)
-            if operation == "update" and state == "enforced":
-                ansible_data["_platform_enforced"] = True
-
+{enforced_operation_block}            ansible_data = asdict(resource)
+{enforced_flag_block}
             # --- check mode --------------------------------------------------
             if self._task.check_mode and operation in ("create", "update", "delete"):
                 if operation == "delete":

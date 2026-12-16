@@ -38,7 +38,9 @@ action plugins, MCP tools, CLI utilities, and future consumers all call the same
 ```
 ┌─────────────────────────────────────────────────────────────────┐
 │  Playbook (YAML tasks)                                          │
-│     state: present / absent / exists / enforced                 │
+│     Gateway: present / absent / exists                         │
+│     Supported Gateway: + enforced                              │
+│     Controller/EDA: present / absent / exists                  │
 └──────────────────────────┬──────────────────────────────────────┘
                            │ task args
                            ▼
