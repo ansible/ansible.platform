@@ -6,7 +6,7 @@ the framework.
 
 from dataclasses import asdict, dataclass, is_dataclass
 from dataclasses import field as dataclass_field
-from typing import TYPE_CHECKING, Any, Dict, List, Optional, Set
+from typing import TYPE_CHECKING, Any, Dict, FrozenSet, List, Optional, Set
 
 if TYPE_CHECKING:
     from requests import Session
@@ -91,8 +91,10 @@ class TransformContext:
         cache: Lookup cache (e.g., org names ↔ IDs)
         api_version: Current API version string
         operation: Optional operation name ('create', 'update', etc.).
-        include_nulls_for_update: When True and operation is 'update', transforms include null
-            for optional fields so the API can clear them (enforced state only; present must not send nulls).
+        include_nulls_for_update: When True and operation is 'update', Gateway enforced
+            transforms include null or empty values for supported reset fields.
+        explicit_null_fields: Fields explicitly set to null by the caller and therefore
+            eligible to be included in an update request.
         force_update: When True, skip idempotency short-circuiting for an intentional update such as
             resetting a write-only secret that the API represents with an encrypted placeholder.
         check_mode: Predict a supported singleton mutation without sending writes.
@@ -107,6 +109,7 @@ class TransformContext:
     service: str = "gateway"
     operation: Optional[str] = None
     include_nulls_for_update: bool = False
+    explicit_null_fields: FrozenSet[str] = frozenset()
     force_update: bool = False
     current_api_data: Optional[Dict[str, Any]] = None
     check_mode: bool = False
@@ -166,7 +169,13 @@ def build_endpoint_request(
             continue
         value = data[field]
         if value is None:
-            if field in null_fields or (operation_name == "update" and include_nulls_for_update and field in {"organization", "credential"}):
+            if field in null_fields or (
+                context is not None
+                and context.service == "gateway"
+                and operation_name == "update"
+                and include_nulls_for_update
+                and field in {"organization", "credential"}
+            ):
                 request_data[field] = None
             continue
         if omit_empty_strings and value == "" and operation_name != "update":

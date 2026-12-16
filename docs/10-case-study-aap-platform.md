@@ -149,12 +149,27 @@ The Gateway subset models these as 22 Ansible modules, each covering one logical
 #### `settings`
 - **Lookup field**: N/A (singleton resource — only one settings object per platform)
 - **State support**: `present` only (create = update for singletons)
-- **Idempotency**: Compare all explicitly set fields; use `enforced` to reset defaults
+- **Idempotency**: Compare all explicitly set fields; provide reset values explicitly
 
 #### `feature_flag`
 - **Lookup field**: `name`
 - **Ref fields**: None
 - **Complexity**: Low
+
+### Enforced-state support
+
+Gateway `state: enforced` is intentionally capability-scoped. The modules that
+currently implement and document the required reset behavior are:
+
+| Module | Enforced behavior |
+|--------|-------------------|
+| `feature_flag` | Exact value matching for an existing flag |
+| `organization` | Clears supported omitted text fields |
+| `role_definition` | Clears supported omitted text fields and reconciles permissions |
+| `team` | Clears supported omitted text fields |
+| `user` | Clears supported omitted text fields |
+
+All other Gateway modules in this case study use the CRUD states only.
 
 ---
 

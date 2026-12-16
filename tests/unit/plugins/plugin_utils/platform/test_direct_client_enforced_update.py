@@ -78,7 +78,7 @@ def _make_client():
     return client
 
 
-def _context(enforced=False):
+def _context(enforced=False, explicit_null_fields=frozenset()):
     return TransformContext(
         manager=None,
         session=None,
@@ -87,6 +87,7 @@ def _context(enforced=False):
         service="gateway",
         operation="update",
         include_nulls_for_update=enforced,
+        explicit_null_fields=explicit_null_fields,
     )
 
 
@@ -107,7 +108,7 @@ class TestDirectClientEnforcedUpdate:
         client._execute_operations = capture_execute
 
         ansible_data = _StubAPI(id=5, name="res", description="new")
-        client._update_resource(ansible_data, _StubMixin, _context(enforced=True))
+        client._update_resource(ansible_data, _StubMixin, _context(enforced=True, explicit_null_fields=frozenset({"organization", "credential"})))
 
         assert "organization" in captured["fields_to_null"]
         assert "credential" in captured["fields_to_null"]
