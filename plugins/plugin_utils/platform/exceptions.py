@@ -221,6 +221,16 @@ class APIError(PlatformError):
         else:
             self.retryable = False
 
+    @classmethod
+    def from_sensitive_response(cls, error: Exception, operation: str) -> "APIError":
+        """Keep HTTP status and operation without exposing the response body."""
+        response = getattr(error, "response", None)
+        details = getattr(error, "details", None) or {}
+        status = getattr(error, "status_code", None) or getattr(response, "status_code", None) or getattr(error, "code", None) or details.get("status_code")
+        if isinstance(status, int) and 100 <= status <= 599:
+            return cls(f"API request failed: HTTP {status}", operation=operation, status_code=status)
+        return cls(f"API request failed: {type(error).__name__}", operation=operation)
+
     def get_suggestion(self) -> str:
         """Get suggestion for fixing API error."""
         if self.status_code == 401:
