@@ -5,6 +5,8 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 from ansible_collections.ansible.platform.plugins.action.application import ActionModule
+from ansible_collections.ansible.platform.plugins.plugin_utils.api.gateway.v1.application import resolve_application_references
+from ansible_collections.ansible.platform.plugins.plugin_utils.platform.exceptions import APIError, ResourceNotFoundError
 
 
 class TestApplicationActionOutput(unittest.TestCase):
@@ -52,6 +54,33 @@ class TestApplicationActionOutput(unittest.TestCase):
                 manager.execute.assert_called_once_with(operation="find", module_name="application", ansible_data={"name": "example"})
 
 
+def _run_check_mode(manager, options):
+    action = ActionModule.__new__(ActionModule)
+    action._task = MagicMock(check_mode=True)
+    action._display = MagicMock(verbosity=0)
+    action._client = manager
+    manager.execute.return_value = {
+        "id": 7,
+        "name": "example",
+        "organization": 1,
+        "new_organization": None,
+        "user": 7,
+        "description": "Current description",
+    }
+    resource_data = {"name": "example", **options}
+    prepared = {
+        "result": {},
+        "argspec": {"argument_spec": {key: {"type": "str"} for key in ("name", "organization", "new_organization", "user", "description")}},
+        "validated_params": {**resource_data, "state": "present"},
+        "resource_data": resource_data,
+        "write_only_data": {},
+        "manager": manager,
+    }
+
+    with patch.object(action, "_prepare_action", return_value=prepared):
+        return action.run(task_vars={})
+
+
 @pytest.mark.parametrize(
     ("options", "changed"),
     [
@@ -64,19 +93,7 @@ class TestApplicationActionOutput(unittest.TestCase):
     ],
 )
 def test_check_mode_predicts_changes_to_existing_application(options, changed):
-    action = ActionModule.__new__(ActionModule)
-    action._task = MagicMock(check_mode=True)
-    action._display = MagicMock(verbosity=0)
     manager = MagicMock()
-    action._client = manager
-    manager.execute.return_value = {
-        "id": 7,
-        "name": "example",
-        "organization": 1,
-        "new_organization": None,
-        "user": 7,
-        "description": "Current description",
-    }
     references = {
         ("organizations", "name", "Default"): 1,
         ("organizations", "name", "Engineering"): 2,
@@ -84,21 +101,30 @@ def test_check_mode_predicts_changes_to_existing_application(options, changed):
         ("users", "username", "new-owner"): 8,
     }
     manager.lookup_resource_id.side_effect = lambda *reference: references[reference]
-    resource_data = {"name": "example", **options}
-    prepared = {
-        "result": {},
-        "argspec": {"argument_spec": {key: {"type": "str"} for key in ("name", "organization", "new_organization", "user", "description")}},
-        "validated_params": {**resource_data, "state": "present"},
-        "resource_data": resource_data,
-        "write_only_data": {},
-        "manager": manager,
-    }
 
-    with patch.object(action, "_prepare_action", return_value=prepared):
-        result = action.run(task_vars={})
+    result = _run_check_mode(manager, options)
 
     assert (result["failed"], result["changed"]) == (False, changed)
     manager.execute.assert_called_once_with(operation="find", module_name="application", ansible_data={"name": "example", **options})
+
+
+@pytest.mark.parametrize("status_code", [404, 503])
+def test_check_mode_surfaces_failed_reference_request(status_code):
+    manager = MagicMock()
+    manager.lookup_resource_id.side_effect = APIError(f"HTTP {status_code}", status_code=status_code)
+
+    result = _run_check_mode(manager, {"organization": "1", "user": "owner"})
+
+    assert result == {"failed": True, "msg": f"Could not resolve users username='owner': HTTP {status_code}"}
+
+
+@pytest.mark.parametrize("lookup_error", [None, ResourceNotFoundError("Reference not found")], ids=["no_id", "empty_result"])
+def test_unmatched_application_references_use_fallback(lookup_error):
+    manager = MagicMock()
+    manager.lookup_resource_id.return_value = None
+    manager.lookup_resource_id.side_effect = lookup_error
+
+    assert resolve_application_references("Missing org", "missing-user", manager) == {"organization": "Missing org", "user": None}
 
 
 if __name__ == "__main__":

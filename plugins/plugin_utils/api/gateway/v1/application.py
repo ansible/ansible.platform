@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from typing import Any, Dict, List, Optional, Union
 
 from ....platform.base_transform import BaseTransformMixin
+from ....platform.exceptions import APIError, PlatformError, ResourceNotFoundError
 from ....platform.types import EndpointOperation, TransformContext
 
 
@@ -52,19 +53,23 @@ def _join_uri_list(value: Union[str, List[str], None]) -> Optional[str]:
 def _resolve_reference(value: str, manager: Any, endpoint: str, lookup_field: str, fallback: Union[str, int, None] = None) -> Union[str, int, None]:
     if value.strip().isdigit():
         return int(value.strip())
-    if manager is not None:
-        try:
-            return manager.lookup_resource_id(endpoint, lookup_field, value)
-        except Exception:
-            pass
-    return fallback
+    if manager is None:
+        return fallback
+    try:
+        resource_id = manager.lookup_resource_id(endpoint, lookup_field, value)
+    except ResourceNotFoundError:
+        return fallback
+    except APIError as exc:
+        # Keep a failed reference request distinct from a missing application.
+        raise PlatformError(f"Could not resolve {endpoint} {lookup_field}={value!r}: {exc}") from exc
+    return fallback if resource_id is None else resource_id
 
 
 def resolve_application_references(organization: Union[str, int, None], user: Union[str, int, None], manager: Any) -> dict[str, Any]:
     """Resolve submitted application references for API writes and change detection."""
     references: dict[str, Any] = {}
     if organization is not None:
-        # Preserve the raw organization when lookup fails so the API can reject it.
+        # Preserve the raw organization when it has no match so the API can reject it.
         references["organization"] = _resolve_reference(str(organization).strip(), manager, "organizations", "name", fallback=organization)
     if user is not None:
         references["user"] = _resolve_reference(str(user), manager, "users", "username")
