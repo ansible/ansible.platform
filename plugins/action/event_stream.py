@@ -46,10 +46,10 @@ class ActionModule(BaseResourceActionPlugin):
 
         Returns:
             dict: Prepared inputs with forward_events omitted when it was not
-                explicitly set for a non-enforced task.
+                explicitly set.
         """
         prepared = super()._prepare_action(tmp, task_vars)
-        if prepared["validated_params"].get("state", "present") != "enforced" and "forward_events" not in self._task.args:
+        if "forward_events" not in self._task.args:
             prepared["resource_data"].pop("forward_events", None)
         return prepared
 

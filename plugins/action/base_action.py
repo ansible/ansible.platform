@@ -1602,13 +1602,17 @@ class BaseResourceActionPlugin(ActionBase):
 
             # ---- check mode ------------------------------------------------
             ansible_data = self._build_ansible_data(resource, validated_params, operation)
+            if operation == "update" and getattr(self, "_preserve_explicit_nulls_for_update", False):
+                explicit_fields = getattr(self, "_explicit_fields_to_send", None)
+                explicit_nulls = sorted(
+                    field for field in explicit_fields or () if field in validated_params and validated_params[field] is None and field in ansible_data
+                )
+                if explicit_nulls:
+                    ansible_data["_platform_explicit_nulls"] = explicit_nulls
             if operation == "update":
                 for field in omitted_defaults:
                     ansible_data.pop(field, None)
-            preserve_nulls = getattr(self, "_preserve_explicit_nulls_for_update", False) and any(
-                value is None for key, value in ansible_data.items() if key != "id"
-            )
-            if operation == "update" and ((state == "enforced" and not text_reset_only) or preserve_nulls):
+            if operation == "update" and state == "enforced" and not text_reset_only:
                 ansible_data["_platform_enforced"] = True
 
             if self._task.check_mode and operation in ("create", "update", "delete"):

@@ -140,7 +140,7 @@ class TestDeleteResourceValidation:
         class FakeMixin:
             @staticmethod
             def get_endpoint_operations():
-                return {"delete": EndpointOperation(path="resources/{id}/", method="DELETE", required_for="delete", order=1)}
+                return {"delete": EndpointOperation(path="resources/{id}/", method="DELETE", fields=[], required_for="delete", order=1)}
 
         context = TransformContext(
             manager=client,
@@ -169,7 +169,7 @@ class TestDeleteResourceValidation:
         class FakeMixin:
             @staticmethod
             def get_endpoint_operations():
-                return {"delete": EndpointOperation(path="resources/{id}/", method="DELETE", required_for="delete", order=1)}
+                return {"delete": EndpointOperation(path="resources/{id}/", method="DELETE", fields=[], required_for="delete", order=1)}
 
         context = TransformContext(
             manager=client,
