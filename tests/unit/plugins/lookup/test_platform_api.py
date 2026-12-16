@@ -215,6 +215,7 @@ def api(monkeypatch):
         ("instance_groups", None, "/api/controller/v7/instance_groups/"),
         ("workflow_job_templates", None, "/api/controller/v7/workflow_job_templates/"),
         # New registered controller resources
+        ("ad_hoc_commands/42", None, "/api/controller/v7/ad_hoc_commands/42/"),
         ("hosts", None, "/api/controller/v7/hosts/"),
         ("inventories", None, "/api/controller/v7/inventories/"),
         ("groups", None, "/api/controller/v7/groups/"),
@@ -227,14 +228,25 @@ def api(monkeypatch):
         ("labels", None, "/api/controller/v7/labels/"),
         ("notification_templates", None, "/api/controller/v7/notification_templates/"),
         ("schedules", None, "/api/controller/v7/schedules/"),
+        ("workflow_approvals", None, "/api/controller/v7/workflow_approvals/"),
         ("workflow_job_template_nodes", None, "/api/controller/v7/workflow_job_template_nodes/"),
+        ("workflow_jobs/42", None, "/api/controller/v7/workflow_jobs/42/"),
         # Existing registered EDA resources
         ("activations", None, "/api/eda/v1/activations/"),
         ("decision-environments", None, "/api/eda/v1/decision-environments/"),
-        # New registered EDA resources (underscore names rewritten to hyphenated API paths)
+        # EDA API paths and underscore aliases
         ("decision_environments", None, "/api/eda/v1/decision-environments/"),
         ("eda_credentials", None, "/api/eda/v1/eda-credentials/"),
         ("event_streams", None, "/api/eda/v1/event-streams/"),
+        ("eda-credentials", None, "/api/eda/v1/eda-credentials/"),
+        ("event-streams", None, "/api/eda/v1/event-streams/"),
+        ("credential-input-sources", None, "/api/eda/v1/credential-input-sources/"),
+        ("credential-types", None, "/api/eda/v1/credential-types/"),
+        ("activation-instances", None, "/api/eda/v1/activation-instances/"),
+        ("activation_instances", None, "/api/eda/v1/activation-instances/"),
+        ("audit-rules", None, "/api/eda/v1/audit-rules/"),
+        ("audit_rules", None, "/api/eda/v1/audit-rules/"),
+        ("rulebooks", None, "/api/eda/v1/rulebooks/"),
         # Prefix stripping — controller_* and eda_*
         ("controller_projects", None, "/api/controller/v7/projects/"),
         ("eda_projects", None, "/api/eda/v1/projects/"),
@@ -242,7 +254,10 @@ def api(monkeypatch):
         ("/controller_projects/42", None, "/api/controller/v7/projects/42/"),
         ("/eda_decision_environments/42", None, "/api/eda/v1/decision-environments/42/"),
         ("eda_credential_types", None, "/api/eda/v1/credential-types/"),
-        # Explicit service overrides prefix stripping
+        # Matching explicit service keeps prefix stripping; a conflicting service takes precedence.
+        ("controller_projects", "controller", "/api/controller/v7/projects/"),
+        ("eda_projects", "eda", "/api/eda/v1/projects/"),
+        ("/eda_event_streams/42/?name=test", "eda", "/api/eda/v1/event-streams/42/?name=test"),
         ("controller_projects", "gateway", "/api/gateway/v1/controller_projects/"),
         ("decision_environments", "eda", "/api/eda/v1/decision-environments/"),
         # Ambiguous resources default to gateway

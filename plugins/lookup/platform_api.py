@@ -14,18 +14,19 @@ description:
   - Query Ansible Automation Platform component API endpoints via the Platform Gateway.
   - Supports pagination (C(return_all)), filtering (C(query_params)), and returning full objects (C(return_objects)) or IDs (C(return_ids)).
   - Use for read-only lookups of users, teams, organizations, settings, and other resources managed by C(ansible.platform) modules.
-  - Relative endpoints use the explicit O(service), then the registered service for the resource, then Gateway.
-  - Controller resources with registered defaults include C(hosts), C(inventories), C(groups), C(credentials),
+  - Relative endpoints use the explicit O(service), then the registered service for the resource, then a service prefix, then Gateway.
+  - Controller resources with registered defaults include C(ad_hoc_commands), C(hosts), C(inventories), C(groups), C(credentials),
     C(credential_types), C(credential_input_sources), C(execution_environments), C(instances), C(instance_groups),
     C(inventory_sources), C(jobs), C(job_templates), C(labels), C(notification_templates), C(schedules),
-    C(workflow_job_template_nodes), and C(workflow_job_templates).
-  - Event-Driven Ansible resources with registered defaults include C(activations), C(decision_environments),
-    C(eda_credentials), and C(event_streams).
+    C(workflow_approvals), C(workflow_job_template_nodes), C(workflow_job_templates), and C(workflow_jobs).
+  - Event-Driven Ansible resources with registered defaults include C(activation-instances), C(activations), C(audit-rules),
+    C(credential-input-sources), C(credential-types), C(decision-environments), C(eda-credentials), C(event-streams), and C(rulebooks).
+    The underscore aliases C(activation_instances), C(audit_rules), C(decision_environments), C(eda_credentials), and C(event_streams) also route to EDA.
   - Ambiguous resources such as C(projects) exist in both Controller and EDA. Use O(service) or a full API path.
   - Shared resources such as C(users) and C(organizations) default to Gateway. Use O(service) to select a different API.
   - Endpoints prefixed with C(controller_) or C(eda_) are routed to the matching service with the prefix stripped.
     For example, C(controller_projects) routes to C(/api/controller/v2/projects/) and C(eda_projects) routes to
-    C(/api/eda/v1/projects/).
+    C(/api/eda/v1/projects/). A matching O(service) still strips the prefix. A different O(service) selects that API and uses the endpoint as supplied.
   - Full API paths such as C(/api/eda/v1/organizations/) take precedence over O(service) and registered defaults.
   - The Automation Controller, Platform Gateway, Event-Driven Ansible, and Galaxy APIs can all be queried through the gateway.
 options:
@@ -159,6 +160,7 @@ from ansible.utils.display import Display  # noqa
 
 _RESOURCE_SERVICES = {
     # Controller — /api/controller/v2/<endpoint>/
+    "ad_hoc_commands": "controller",
     "credential_input_sources": "controller",
     "credential_types": "controller",
     "credentials": "controller",
@@ -174,26 +176,38 @@ _RESOURCE_SERVICES = {
     "labels": "controller",
     "notification_templates": "controller",
     "schedules": "controller",
+    "workflow_approvals": "controller",
     "workflow_job_template_nodes": "controller",
     "workflow_job_templates": "controller",
+    "workflow_jobs": "controller",
     # EDA — /api/eda/v1/<endpoint>/
+    "activation-instances": "eda",
+    "activation_instances": "eda",
     "activations": "eda",
+    "audit-rules": "eda",
+    "audit_rules": "eda",
+    "credential-input-sources": "eda",
+    "credential-types": "eda",
     "decision-environments": "eda",
     "decision_environments": "eda",
+    "eda-credentials": "eda",
     "eda_credentials": "eda",
+    "event-streams": "eda",
     "event_streams": "eda",
+    "rulebooks": "eda",
 }
 
-_RESOURCE_API_ENDPOINTS = {
+_EDA_API_ENDPOINTS = {
+    "activation_instances": "activation-instances",
+    "audit_rules": "audit-rules",
     "credential_input_sources": "credential-input-sources",
     "credential_types": "credential-types",
-    "decision-environments": "decision-environments",
     "decision_environments": "decision-environments",
     "eda_credentials": "eda-credentials",
     "event_streams": "event-streams",
 }
 
-_SERVICE_PREFIXES = ("controller_", "eda_")
+_PREFIX_SERVICES = ("controller", "eda")
 
 
 class LookupModule(LookupBase):
@@ -271,23 +285,19 @@ class LookupModule(LookupBase):
         if not relative_path.startswith("api/"):
             resource = relative_path.partition("?")[0].partition("/")[0]
             endpoint_resource = resource
-            endpoint_suffix = relative_path[len(resource) :]
-            leading_slash = "/" if endpoint.startswith("/") else ""
             explicit_service = self._to_plain(self.get_option("service"))
-            if explicit_service:
-                service = explicit_service
-            elif resource in _RESOURCE_SERVICES:
-                service = _RESOURCE_SERVICES[resource]
-            else:
-                for prefix in _SERVICE_PREFIXES:
-                    if resource.startswith(prefix):
-                        service = prefix.rstrip("_")
-                        endpoint_resource = resource[len(prefix) :]
-                        break
+            registered_service = _RESOURCE_SERVICES.get(resource)
+            service = explicit_service or registered_service or "gateway"
+            if registered_service is None:
+                prefix, separator, unprefixed_resource = resource.partition("_")
+                if separator and prefix in _PREFIX_SERVICES and (not explicit_service or explicit_service == prefix):
+                    service = prefix
+                    endpoint_resource = unprefixed_resource
             if service == "eda":
-                endpoint_resource = _RESOURCE_API_ENDPOINTS.get(endpoint_resource, endpoint_resource)
-                endpoint = leading_slash + endpoint_resource + endpoint_suffix
-            elif endpoint_resource != resource:
+                endpoint_resource = _EDA_API_ENDPOINTS.get(endpoint_resource, endpoint_resource)
+            if endpoint_resource != resource:
+                endpoint_suffix = relative_path[len(resource) :]
+                leading_slash = "/" if endpoint.startswith("/") else ""
                 endpoint = leading_slash + endpoint_resource + endpoint_suffix
         query_params = self._to_plain(self.get_option("query_params")) or {}
         return_all = bool(self.get_option("return_all"))
