@@ -325,32 +325,50 @@ def extract_gateway_config(
         or _env_first(environment, "password")
     )
 
-    # Only credentials given explicitly in the task or inventory suppress the
-    # token fallbacks below.  Environment credentials must NOT, because the
-    # environment ranks below inventory: an exported GATEWAY_USERNAME left over
-    # in a developer shell would otherwise discard an inventory aap_token and
-    # leave a username with no password and no token.
+    # A complete username/password pair from task or inventory suppresses the
+    # token fallbacks below.  Environment credentials are excluded: they rank
+    # below inventory, so a leftover export must not discard an intentional
+    # inventory token.  Requires BOTH username AND password (a username alone
+    # with no password should not suppress a valid token).
     has_explicit_credentials = bool(
-        task_args.get("aap_username")
-        or task_args.get("gateway_username")
-        or host_vars.get("aap_username")
-        or host_vars.get("gateway_username")
-        or task_args.get("aap_password")
-        or task_args.get("gateway_password")
-        or host_vars.get("aap_password")
-        or host_vars.get("gateway_password")
+        (
+            task_args.get("aap_username")
+            or task_args.get("gateway_username")
+            or host_vars.get("aap_username")
+            or host_vars.get("gateway_username")
+        )
+        and (
+            task_args.get("aap_password")
+            or task_args.get("gateway_password")
+            or host_vars.get("aap_password")
+            or host_vars.get("gateway_password")
+        )
     )
+
+    # The token module stores its result as a dict ({"token": ..., "id": ...})
+    # in the aap_token fact.  When environment credentials supply a complete
+    # pair, that fact must not override them — but an intentional inventory
+    # token (a plain string) is left alone.
+    _aap_token_candidate = host_vars.get("aap_token")
+    _is_token_module_fact = isinstance(_aap_token_candidate, dict)
+    _has_env_credentials = bool(
+        _env_first(environment, "username") and _env_first(environment, "password")
+    )
+
     gateway_token_raw = (
         task_args.get("aap_token")
         or task_args.get("gateway_token")
         or host_vars.get("gateway_token")
         or
-        # Only fall back to the aap_token ansible_fact when no username/password
-        # credentials are available.  The token module stores a read-scoped token
-        # in aap_token after creation; picking it up here would cause all
-        # subsequent tasks in the same play to authenticate as that limited token
-        # instead of the admin user, leading to 403 errors.
-        (host_vars.get("aap_token") if not has_explicit_credentials else None)
+        # Only fall back to aap_token when no explicit credentials exist.
+        # Token-module facts (dicts) are also suppressed when environment
+        # credentials provide a complete pair.
+        (
+            _aap_token_candidate
+            if not has_explicit_credentials
+            and not (_is_token_module_fact and _has_env_credentials)
+            else None
+        )
         # Same guard for the environment: an exported token must not override
         # username/password credentials supplied by the task or inventory.
         or (_env_first(environment, "token") if not has_explicit_credentials else None)

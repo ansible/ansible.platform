@@ -276,3 +276,56 @@ def test_invalid_retry_setting(option, value):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_environment_credentials_take_precedence_over_fact_token():
+    """A token-module fact (dict) must not replace complete env credentials."""
+    cfg = extract_gateway_config(
+        task_args={},
+        host_vars={"aap_token": {"token": "read-only"}},
+        environment={
+            "AAP_HOSTNAME": "https://gw.example",
+            "AAP_USERNAME": "admin",
+            "AAP_PASSWORD": "secret",
+        },
+    )
+    assert cfg.username == "admin"
+    assert cfg.password == "secret"
+    assert cfg.oauth_token is None
+
+
+def test_inventory_token_string_not_suppressed_by_env_credentials():
+    """An intentional inventory token (plain string) must survive env credentials."""
+    cfg = extract_gateway_config(
+        task_args={},
+        host_vars={"aap_token": "my-intentional-token"},
+        environment={
+            "AAP_HOSTNAME": "https://gw.example",
+            "AAP_USERNAME": "dev",
+            "AAP_PASSWORD": "oldpwd",
+        },
+    )
+    assert cfg.oauth_token == "my-intentional-token"
+
+
+def test_partial_env_credentials_do_not_suppress_token():
+    """Username-only from env must not suppress a token fact."""
+    cfg = extract_gateway_config(
+        task_args={},
+        host_vars={"aap_token": {"token": "valid"}},
+        environment={
+            "AAP_HOSTNAME": "https://gw.example",
+            "AAP_USERNAME": "admin",
+        },
+    )
+    assert cfg.oauth_token == "valid"
+
+
+def test_explicit_credentials_require_complete_pair():
+    """Username-only in inventory must not suppress a token."""
+    cfg = extract_gateway_config(
+        task_args={},
+        host_vars={"aap_username": "admin", "aap_token": "fallback-token"},
+        environment={"AAP_HOSTNAME": "https://gw.example"},
+    )
+    assert cfg.oauth_token == "fallback-token"
