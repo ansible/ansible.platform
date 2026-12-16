@@ -38,6 +38,7 @@ from ansible_collections.ansible.platform.plugins.plugin_utils.manager.rpc_clien
 from ansible_collections.ansible.platform.plugins.plugin_utils.platform.direct_client import DirectHTTPClient
 from ansible_collections.ansible.platform.plugins.plugin_utils.platform.exceptions import ResourceNotFoundError
 from ansible_collections.ansible.platform.plugins.plugin_utils.platform.idempotency import canonical_json_object
+from ansible_collections.ansible.platform.plugins.plugin_utils.platform.types import should_omit_empty_update_string
 
 # ---------------------------------------------------------------------------
 # Logging strategy for action plugins
@@ -1320,7 +1321,7 @@ class BaseResourceActionPlugin(ActionBase):
                 # Field not returned by API — cannot compare, assume no change
                 continue
             current_val = current_data[key]
-            if desired_val == "" and self._CLEARABLE_STRING_FIELDS is not None and key not in self._CLEARABLE_STRING_FIELDS:
+            if should_omit_empty_update_string(key, desired_val, self._CLEARABLE_STRING_FIELDS):
                 continue
             if key in self._NULLABLE_FK_FIELDS and desired_val == "":
                 if current_val not in (None, ""):

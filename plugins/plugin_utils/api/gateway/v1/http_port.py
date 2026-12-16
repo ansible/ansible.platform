@@ -13,6 +13,8 @@ from ....platform.types import EndpointOperation, TransformContext
 
 logger = logging.getLogger(__name__)
 
+CLEARABLE_STRING_FIELDS: frozenset[str] = frozenset()
+
 
 @dataclass
 class APIHttpPort_v1(BaseTransformMixin):
@@ -96,7 +98,7 @@ class HttpPortTransformMixin_v1(BaseTransformMixin):
                 required_for="update",
                 order=1,
                 required_fields={"number"},
-                clearable_string_fields=set(),
+                clearable_string_fields=CLEARABLE_STRING_FIELDS,
             ),
             "delete": EndpointOperation(
                 path="/api/gateway/v1/http_ports/{id}/", method="DELETE", fields=[], path_params=["id"], required_for="delete", order=1

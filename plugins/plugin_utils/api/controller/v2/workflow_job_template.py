@@ -17,6 +17,7 @@ from ....platform.types import EndpointOperation, TransformContext
 logger = logging.getLogger(__name__)
 
 BASE_PATH = "/api/controller/v2/workflow_job_templates/"
+CLEARABLE_STRING_FIELDS = frozenset({"description", "scm_branch", "limit", "job_tags", "skip_tags"})
 
 
 @dataclass
@@ -201,7 +202,7 @@ class WorkflowJobTemplateTransformMixin_v2(BaseTransformMixin):
                 path_params=["id"],
                 required_for="update",
                 order=1,
-                clearable_string_fields={"description", "scm_branch", "limit"},
+                clearable_string_fields=CLEARABLE_STRING_FIELDS,
             ),
             "delete": EndpointOperation(
                 path="/api/controller/v2/workflow_job_templates/{id}/",
