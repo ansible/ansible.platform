@@ -53,6 +53,7 @@ class ProcessManager:
         socket_dir: Optional[Path] = None,
         gateway_config: Optional["GatewayConfig"] = None,
         task_env: Optional[dict] = None,
+        manager_scope: Optional[str] = None,
     ) -> ProcessConnectionInfo:
         """
         Generate connection information for a new manager process.
@@ -91,7 +92,7 @@ class ProcessManager:
         user_id = os.getuid()
 
         if gateway_config:
-            identity_hash = ProcessManager.manager_identity_hash(gateway_config, task_env=task_env)
+            identity_hash = ProcessManager.manager_identity_hash(gateway_config, task_env=task_env, manager_scope=manager_scope)
             socket_path = str(socket_dir / f"manager_{user_id}_{identifier}_{identity_hash}.sock")
             logger.debug("Including user ID (%s) and identity hash in socket path (hash: %s...)", user_id, identity_hash[:4])
         else:
@@ -107,7 +108,7 @@ class ProcessManager:
         return ProcessConnectionInfo(socket_path=socket_path, authkey=authkey, authkey_b64=authkey_b64)
 
     @staticmethod
-    def manager_identity_hash(gateway_config: "GatewayConfig", task_env: Optional[dict] = None) -> str:
+    def manager_identity_hash(gateway_config: "GatewayConfig", task_env: Optional[dict] = None, manager_scope: Optional[str] = None) -> str:
         """Return the short hash that identifies a persistent manager instance.
 
         Credentials, TLS trust and retries are configured at spawn time and
@@ -121,7 +122,7 @@ class ProcessManager:
         env = ProcessManager.merge_manager_environment(gateway_config, task_env=task_env)
         effective_ca_bundle = env.get("REQUESTS_CA_BUNDLE") or ""
         identity = (
-            f"{gateway_config.base_url}:"
+            f"{gateway_config.base_url}:{manager_scope or ''}:"
             f"{gateway_config.username or ''}:"
             f"{gateway_config.password or ''}:"
             f"{gateway_config.oauth_token or ''}:"
