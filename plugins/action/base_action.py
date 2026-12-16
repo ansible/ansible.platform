@@ -656,6 +656,21 @@ class BaseResourceActionPlugin(ActionBase):
             explicit_items.append({key: validated_item[key] for key in supplied_fields})
         return explicit_items
 
+    def _effective_gateway_task_vars(self, task_vars: dict) -> dict:
+        """Use delegated-host variables when a task targets another host."""
+        delegate_to = getattr(self._task, "delegate_to", None)
+        if not isinstance(delegate_to, str) or not delegate_to:
+            return task_vars
+
+        delegated_vars = task_vars.get("ansible_delegated_vars", {}).get(delegate_to, {})
+        if not isinstance(delegated_vars, dict):
+            return task_vars
+
+        effective = dict(task_vars)
+        effective.update(delegated_vars)
+        effective["inventory_hostname"] = delegate_to
+        return effective
+
     def _get_or_spawn_manager(self, task_vars: dict) -> Tuple[Union["DirectHTTPClient", "ManagerRPCClient"], Optional[Dict[str, Any]]]:
         """
         Dispatcher: Get connection client from the connection plugin.
@@ -689,6 +704,10 @@ class BaseResourceActionPlugin(ActionBase):
         # Import platform SDK modules
         from ansible_collections.ansible.platform.plugins.plugin_utils.platform.config import extract_gateway_config
 
+        # Ansible keeps the original host in task_vars for delegated tasks.
+        # Connection settings must come from the delegated host instead.
+        effective_task_vars = self._effective_gateway_task_vars(task_vars)
+
         # Collect task-level environment vars (e.g. SSL_CERT_FILE, REQUESTS_CA_BUNDLE, proxy
         # settings) and inventory aap_ca_bundle BEFORE dispatching so they reach the manager
         # subprocess regardless of which connection mode is in use (local, http-direct, http-persistent).
@@ -704,7 +723,7 @@ class BaseResourceActionPlugin(ActionBase):
         if task_env:
             self._display.vvvv(f"Forwarding {len(task_env)} task-level env var(s) to manager: {list(task_env.keys())}")
 
-        gateway_config = extract_gateway_config(task_args=self._task.args, host_vars=task_vars, environment=ChainMap(task_env, os.environ))
+        gateway_config = extract_gateway_config(task_args=self._task.args, host_vars=effective_task_vars, environment=ChainMap(task_env, os.environ))
 
         # DISPATCHER: Delegate to connection plugin's get_client() when available;
         # otherwise support connection: local by spawning an ephemeral manager.
@@ -712,7 +731,7 @@ class BaseResourceActionPlugin(ActionBase):
             if hasattr(self._connection, "get_client"):
                 self._display.vvvv(f"Dispatching to connection plugin get_client() (type={type(self._connection).__name__})")
 
-                client, facts_to_set = self._connection.get_client(task_vars, gateway_config, task_env=task_env or None)
+                client, facts_to_set = self._connection.get_client(effective_task_vars, gateway_config, task_env=task_env or None)
                 self._display.vvvv(f"Got client from connection plugin: {type(client).__name__}")
                 return client, facts_to_set
             else:
@@ -723,7 +742,7 @@ class BaseResourceActionPlugin(ActionBase):
                 )
                 from ansible_collections.ansible.platform.plugins.plugin_utils.manager.process_manager import spawn_ephemeral_client
 
-                client, facts_to_set = spawn_ephemeral_client(task_vars, gateway_config, task_env=task_env or None)
+                client, facts_to_set = spawn_ephemeral_client(effective_task_vars, gateway_config, task_env=task_env or None)
                 return client, facts_to_set
         except Exception as e:
             tb = traceback.format_exc()
