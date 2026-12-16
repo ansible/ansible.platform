@@ -68,15 +68,16 @@ class RoleUserAssignmentTransformMixin_v1(BaseTransformMixin):
                 api_data["role_definition"] = resolved
 
         # Pass an already-resolved user ID directly; otherwise resolve the username.
-        # The module argspec declares user as type: str, so YAML `user: 42`
-        # arrives as "42".  Treat digit strings as IDs to match user expectations.
+        # The ``user`` field uses username semantics — every value, including
+        # digit strings like "42", is looked up as a username.  Users who want
+        # to pass a numeric ID should use the ``user_id`` field instead.
         user_id = getattr(ansible_instance, "user_id", None)
         if user_id is not None:
             api_data["user"] = user_id
         else:
             user = getattr(ansible_instance, "user", None)
             if user is not None:
-                resolved = _resolve_fk(manager, "users", "username", user, numeric_is_id=True)
+                resolved = _resolve_fk(manager, "users", "username", user, numeric_is_id=False)
                 if resolved is not None:
                     api_data["user"] = resolved
 
