@@ -23,7 +23,7 @@ from ansible_collections.ansible.platform.plugins.action.role_user_assignment im
 from ansible_collections.ansible.platform.plugins.plugin_utils.ansible_models.authenticator_user import AnsibleAuthenticatorUser
 from ansible_collections.ansible.platform.plugins.plugin_utils.platform.loader import DynamicClassLoader
 from ansible_collections.ansible.platform.plugins.plugin_utils.platform.registry import APIVersionRegistry
-from ansible_collections.ansible.platform.plugins.plugin_utils.platform.types import build_endpoint_request
+from ansible_collections.ansible.platform.plugins.plugin_utils.platform.types import TransformContext, build_endpoint_request
 
 
 @dataclass
@@ -922,6 +922,79 @@ def test_empty_description_round_trip_does_not_predict_an_update(module):
     current = asdict(transform.from_api(raw, {"manager": manager}))
     assert current["description"] == ""
     assert not action._should_update({"description": ""}, current)
+
+
+@pytest.mark.parametrize("check_mode", [False, True])
+def test_http_port_numeric_id_with_empty_new_name_is_unchanged(check_mode):
+    """An empty new_name does not rename an HTTP port found by numeric ID."""
+    action = _make_resource_action("http_port", {"name": "7", "new_name": ""}, check_mode)
+    manager = action._client
+    manager.execute.return_value = {"id": 7, "name": "https", "number": 443}
+
+    with patch.object(ActionBase, "run", return_value={}), patch.object(action, "_get_or_spawn_manager", return_value=(manager, None)):
+        result = action.run()
+
+    assert not result["failed"], result
+    assert not result["changed"]
+    assert [call.kwargs["operation"] for call in manager.execute.call_args_list] == ["find"]
+
+
+@pytest.mark.parametrize(
+    "module,args,current,fields",
+    [
+        (
+            "application",
+            {"name": "App", "organization": "1", "algorithm": ""},
+            {"id": 7, "name": "App", "organization": 1, "algorithm": "HS256"},
+            {"algorithm": ""},
+        ),
+        (
+            "workflow_job_template",
+            {"name": "Flow", "job_tags": "", "skip_tags": ""},
+            {"id": 7, "name": "Flow", "job_tags": "deploy", "skip_tags": "never"},
+            {"job_tags": "", "skip_tags": ""},
+        ),
+    ],
+)
+def test_empty_clearable_strings_reach_the_update_patch_body(module, args, current, fields):
+    """Explicit empty strings reach PATCH after a real find and action update."""
+    action = _make_resource_action(module, args)
+    manager = action._client
+    manager.execute.side_effect = [current, {"id": 7, "name": current["name"], "changed": True}]
+
+    with patch.object(ActionBase, "run", return_value={}), patch.object(action, "_get_or_spawn_manager", return_value=(manager, None)):
+        result = action.run()
+
+    assert not result["failed"], result
+    assert result["changed"]
+    calls = [call.kwargs for call in manager.execute.call_args_list]
+    assert [call["operation"] for call in calls] == ["find", "update"]
+
+    registry = APIVersionRegistry()
+    service = registry.get_service_for_module(module)
+    model, _api_model, transform = DynamicClassLoader(registry).load_classes_for_module(module, registry.get_latest_version(service))
+    update_data = calls[-1]["ansible_data"]
+    context = TransformContext(
+        manager=manager,
+        session=None,
+        cache={},
+        api_version=registry.get_latest_version(service),
+        service=service,
+        operation="update",
+    )
+    api_data = transform.from_ansible_data(model(**update_data), context)
+    endpoint = transform.get_endpoint_operations()["update"]
+    path, payload = build_endpoint_request(endpoint, api_data, context, omit_empty_strings=True)
+
+    assert endpoint.method == "PATCH"
+    assert path.endswith("/7/")
+    assert {field: payload[field] for field in fields} == fields
+
+
+def test_clearable_empty_string_updates_digit_only_current_value():
+    """A clearable empty string is not confused with a numeric FK name."""
+    action = _make_resource_action("workflow_job_template", {"name": "Flow", "limit": ""})
+    assert action._should_update({"limit": ""}, {"id": 7, "name": "Flow", "limit": "123"})
 
 
 @pytest.mark.parametrize(

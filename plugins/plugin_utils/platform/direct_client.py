@@ -28,7 +28,7 @@ from .credential_manager import get_credential_manager
 from .exceptions import APIError, AuthenticationError, format_error_response_body
 from .idempotency import canonical_json_object
 from .retry import SINGLE_ATTEMPT_METHODS, RetryConfig, retry_on_failure
-from .types import TransformContext, build_endpoint_request
+from .types import TransformContext, build_endpoint_request, should_omit_empty_update_string
 
 logger = logging.getLogger(__name__)
 
@@ -1008,7 +1008,7 @@ class DirectHTTPClient(BaseAPIClient):
             get_idempotency_value = getattr(mixin_class, "get_idempotency_value_from_current_data", None)
             for field in update_op.fields:
                 value = getattr(api_data, field, None)
-                if value is not None:
+                if value is not None and not should_omit_empty_update_string(field, value, update_op.clearable_string_fields):
                     would_update[field] = value
 
             def _current_value(field):
