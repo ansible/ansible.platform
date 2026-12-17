@@ -4,23 +4,22 @@
 """Regression tests for platform_api query options."""
 
 from unittest.mock import MagicMock
+from urllib.parse import parse_qs, urlsplit
 
-from ansible_collections.ansible.platform.plugins.lookup.platform_api import LookupModule
 from ansible_collections.ansible.platform.plugins.plugin_utils.platform.direct_client import DirectHTTPClient
 
 
-def test_max_objects_zero_is_preserved():
-    lookup = LookupModule()
-    lookup.get_option = MagicMock(side_effect=lambda name: 0 if name == "max_objects" else None)
-    assert lookup._to_plain(lookup.get_option("max_objects")) == 0
-
-
-def test_direct_client_encodes_list_query_values_as_repeated_parameters():
+def test_direct_search_keeps_or_and_plain_lists_and_joins_membership_lists():
     client = DirectHTTPClient.__new__(DirectHTTPClient)
+    client._authenticated = True
     client.base_url = "https://gateway.example"
-    client.get_api_version = MagicMock(return_value="1")
+    client.api_versions = {"controller": "2", "gateway": "1"}
+    client._make_request = MagicMock()
+    client._make_request.return_value.read.return_value = b'{"results": []}'
+    filters = {"id__in": [10, 117], "or__status": ["failed", "error"], "name": ["first", "second"]}
 
-    url = client._build_url("users", {"id": [1, 2]})
+    client.search_api("jobs", query_params=filters, service="controller")
 
-    assert "id=1" in url and "id=2" in url
-    assert "%5B1%2C+2%5D" not in url
+    url = client._make_request.call_args.args[1]
+    assert parse_qs(urlsplit(url).query) == {"id__in": ["10,117"], "or__status": ["failed", "error"], "name": ["first", "second"]}
+    assert filters["id__in"] == [10, 117]

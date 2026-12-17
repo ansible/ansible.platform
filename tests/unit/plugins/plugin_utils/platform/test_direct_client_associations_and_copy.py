@@ -117,9 +117,7 @@ class TestManageAssociations(unittest.TestCase):
 
         self.assertFalse(changed)
         mock_request.assert_not_called()
-        self.assertEqual(self.client.search_api.call_count, 2)
-        self.assertEqual(self.client.search_api.call_args_list[0].args[0], "/api/controller/v2/job_templates/42/credentials/")
-        self.assertEqual(self.client.search_api.call_args_list[1].args[0], "/api/controller/v2/job_templates/42/")
+        self.client.search_api.assert_called_once_with("/api/controller/v2/job_templates/42/credentials/", return_all=True, max_objects=100000)
 
     def test_current_associations_over_200_follow_multiple_pages(self):
         """All association pages are considered when reconciling more than 200 items."""
@@ -133,10 +131,7 @@ class TestManageAssociations(unittest.TestCase):
         self.client.api_version = "2"
         self.client.search_api = DirectHTTPClient.search_api.__get__(self.client, DirectHTTPClient)
 
-        parent = {"summary_fields": {}}
-        with unittest.mock.patch.object(
-            self.client, "_make_request", side_effect=[_http_resp(body=page1), _http_resp(body=page2), _http_resp(body=parent)]
-        ) as mock_request:
+        with unittest.mock.patch.object(self.client, "_make_request", side_effect=[_http_resp(body=page1), _http_resp(body=page2)]) as mock_request:
             changed = self.client.manage_associations(
                 "/api/controller/v2/job_templates",
                 42,
@@ -147,15 +142,13 @@ class TestManageAssociations(unittest.TestCase):
             )
 
         self.assertFalse(changed)
-        self.assertEqual(mock_request.call_count, 3)
+        self.assertEqual(mock_request.call_count, 2)
         self.assertEqual(mock_request.call_args_list[1].args[1], "https://gw.example.com" + association_path + "?page=2")
-        self.assertEqual(mock_request.call_args_list[2].args[1], "https://gw.example.com/api/controller/v2/job_templates/42/")
 
     def test_multiple_names_are_resolved_in_one_query(self):
         self.client.search_api.side_effect = [
             {"results": [{"id": 3, "name": "cred-a"}, {"id": 4, "name": "cred-b"}]},
             {"results": [{"id": 3}, {"id": 4}]},
-            {"summary_fields": {"credentials": {"results": [{"id": 3}, {"id": 4}]}}},
         ]
 
         changed = self.client.manage_associations("/api/controller/v2/job_templates", 42, "credentials", ["cred-a", "cred-b"], "credentials", "name")
@@ -199,10 +192,7 @@ class TestManageAssociations(unittest.TestCase):
         with unittest.mock.patch.object(self.client, "_make_request") as mock_request:
             self.client.manage_associations("job_templates", 42, "credentials", [5], "credentials", "name", service="controller")
 
-        self.assertEqual(self.client.search_api.call_count, 2)
-        self.assertEqual(self.client.search_api.call_args_list[0].args[0], "/api/controller/v2/job_templates/42/credentials/")
-        self.assertEqual(self.client.search_api.call_args_list[1].args[0], "/api/controller/v2/job_templates/42/")
-        self.assertEqual(self.client.search_api.call_args_list[1].kwargs, {"service": "controller"})
+        self.client.search_api.assert_called_once_with("/api/controller/v2/job_templates/42/credentials/", return_all=True, max_objects=100000)
         mock_request.assert_called_once_with(
             "POST",
             "https://gw.example.com/api/controller/v2/job_templates/42/credentials/",
@@ -255,7 +245,6 @@ class TestManageAssociations(unittest.TestCase):
         self.client.search_api.side_effect = [
             {"results": [{"id": 7, "name": "label-a"}, {"id": 8, "name": "label-b"}]},
             {"results": []},
-            {"summary_fields": {}},
         ]
 
         with unittest.mock.patch.object(self.client, "_make_request"):

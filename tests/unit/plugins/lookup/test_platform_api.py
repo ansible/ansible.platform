@@ -297,13 +297,24 @@ def test_gateway_api_redirects_to_platform_api(tmp_path):
     assert resolved[old_name]["doc"]["filename"] == resolved[new_name]["doc"]["filename"]
 
 
-def test_platform_api_forwards_pagination_options_and_returns_ids(monkeypatch):
+@pytest.mark.parametrize("max_objects", [0, 5])
+def test_platform_api_forwards_pagination_options_and_returns_ids(monkeypatch, max_objects):
     search_api = Mock(return_value={"results": [{"id": 42}, {"id": 43}]})
     _stub_client(monkeypatch, search_api)
     filters = {"enabled": True}
 
-    assert _new_lookup_plugin().run(["instances"], query_params=filters, return_all=True, max_objects=5, return_ids=True) == ["42", "43"]
-    search_api.assert_called_once_with(endpoint="instances", query_params=filters, return_all=True, max_objects=5, service="controller")
+    assert _new_lookup_plugin().run(["instances"], query_params=filters, return_all=True, max_objects=max_objects, return_ids=True) == ["42", "43"]
+    search_api.assert_called_once_with(endpoint="instances", query_params=filters, return_all=True, max_objects=max_objects, service="controller")
+
+
+@pytest.mark.parametrize("invalid_value", [None, [], [42, None]])
+def test_platform_api_rejects_empty_query_values_before_spawning_manager(monkeypatch, invalid_value):
+    spawn = _stub_client(monkeypatch, Mock())
+
+    with pytest.raises(AnsibleError, match="Query filter 'id__in' has an empty value"):
+        _new_lookup_plugin().run(["instances"], query_params={"id__in": invalid_value})
+
+    spawn.assert_not_called()
 
 
 def test_platform_api_reports_request_error(monkeypatch):

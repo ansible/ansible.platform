@@ -120,8 +120,6 @@ def test_schedule_qualified_credential_uses_real_nested_organization_lookup(chec
             return {"results": [{"id": 12}]}
         if path == "/api/controller/v2/schedules/7/labels/":
             return {"results": []}
-        if path == "/api/controller/v2/schedules/7/":
-            return {"summary_fields": {}}
         raise AssertionError("Unexpected API path: %s" % path)
 
     client.search_api = MagicMock(side_effect=search)

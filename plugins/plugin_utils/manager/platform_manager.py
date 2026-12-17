@@ -23,6 +23,7 @@ from ..platform.config import GatewayConfig
 from ..platform.credential_manager import get_credential_manager
 from ..platform.exceptions import APIError, AuthenticationError, PlatformError, ResourceNotFoundError, format_error_response_body
 from ..platform.idempotency import canonical_json_object
+from ..platform.query_params import normalize_query_params
 from ..platform.retry import SINGLE_ATTEMPT_METHODS, RetryConfig, retry_http_request
 from ..platform.types import TransformContext, build_endpoint_request, should_omit_empty_update_string
 
@@ -533,8 +534,7 @@ class PlatformService(BaseAPIClient):
         url = f"{self.base_url}{endpoint}"
 
         if query_params:
-            self._validate_query_params(query_params)
-            url = f"{url}?{urlencode(query_params, doseq=True)}"
+            url = f"{url}?{urlencode(normalize_query_params(query_params), doseq=True)}"
 
         return url
 
@@ -1253,22 +1253,6 @@ class PlatformService(BaseAPIClient):
         """
         return self.lookup_organization_names(org_ids, service=service)
 
-    def _parent_association_ids(self, base_path: str, resource_id: int, association_field: str, service: str) -> set:
-        """Read association IDs exposed in the parent summary fields."""
-        parent_path = f"{base_path}/{resource_id}/"
-        if not parent_path.startswith("/api/"):
-            parent_path = f"/api/{service}/v{self.get_api_version(service)}/{parent_path.lstrip('/')}"
-        try:
-            parent = self.search_api(parent_path, service=service)
-        except APIError as exc:
-            if exc.status_code in (403, 404):
-                return set()
-            raise
-        summary = parent.get("summary_fields", {}) if isinstance(parent, dict) else {}
-        association = summary.get(association_field, {}) if isinstance(summary, dict) else {}
-        results = association.get("results", []) if isinstance(association, dict) else association
-        return {item["id"] for item in results if isinstance(item, dict) and "id" in item}
-
     def manage_associations(
         self,
         base_path: str,
@@ -1312,8 +1296,6 @@ class PlatformService(BaseAPIClient):
             assoc_path = f"/api/{service}/v{self.get_api_version(service)}/{assoc_path.lstrip('/')}"
         current_data = self.search_api(assoc_path, return_all=True, max_objects=100000)
         current_ids = {item["id"] for item in current_data.get("results", [])}
-        parent_ids = self._parent_association_ids(base_path, resource_id, association_field, service)
-        current_ids.update(parent_ids)
         if preserve_existing:
             desired_ids.update(current_ids)
         assoc_url = self._build_url(assoc_path, service=service)
@@ -1327,8 +1309,6 @@ class PlatformService(BaseAPIClient):
                 response = self.session.post(assoc_url, json={"id": rid, "associate": True}, timeout=self.request_timeout, verify=self.requests_verify)
                 response.raise_for_status()
             except _get_requests().exceptions.HTTPError as e:
-                if rid in parent_ids:
-                    continue
                 raise ValueError(f"Failed to associate {association_field} ID {rid}: {e}") from e
             changed = True
         for rid in current_ids - desired_ids:
@@ -1507,11 +1487,11 @@ class PlatformService(BaseAPIClient):
         Raises:
             ValueError: When the HTTP request fails or max_objects is exceeded
         """
-        self._validate_query_params(query_params)
+        query_params = normalize_query_params(query_params)
 
         self.record_activity()
         url = self._build_url(endpoint, service=service)
-        response = self._make_request("get", url, operation="search_api", resource=endpoint, params=query_params or {})
+        response = self._make_request("get", url, operation="search_api", resource=endpoint, params=query_params)
         data = response.json()
 
         if return_all:

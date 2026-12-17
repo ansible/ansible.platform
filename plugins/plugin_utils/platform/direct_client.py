@@ -27,6 +27,7 @@ from .config import GatewayConfig
 from .credential_manager import get_credential_manager
 from .exceptions import APIError, AuthenticationError, format_error_response_body
 from .idempotency import canonical_json_object
+from .query_params import normalize_query_params
 from .retry import SINGLE_ATTEMPT_METHODS, RetryConfig, retry_on_failure
 from .types import TransformContext, build_endpoint_request, should_omit_empty_update_string
 
@@ -526,8 +527,7 @@ class DirectHTTPClient(BaseAPIClient):
         if query_params:
             from urllib.parse import urlencode
 
-            self._validate_query_params(query_params)
-            url = f"{url}?{urlencode(query_params, doseq=True)}"
+            url = f"{url}?{urlencode(normalize_query_params(query_params), doseq=True)}"
 
         return url
 
@@ -546,22 +546,6 @@ class DirectHTTPClient(BaseAPIClient):
         if not self._authenticated:
             self._authenticate()
             self._authenticated = True
-
-    def _parent_association_ids(self, base_path: str, resource_id: int, association_field: str, service: str) -> set:
-        """Read association IDs exposed in the parent summary fields."""
-        parent_path = f"{base_path}/{resource_id}/"
-        if not parent_path.startswith("/api/"):
-            parent_path = f"/api/{service}/v{self.get_api_version(service)}/{parent_path.lstrip('/')}"
-        try:
-            parent = self.search_api(parent_path, service=service)
-        except APIError as exc:
-            if exc.status_code in (403, 404):
-                return set()
-            raise
-        summary = parent.get("summary_fields", {}) if isinstance(parent, dict) else {}
-        association = summary.get(association_field, {}) if isinstance(summary, dict) else {}
-        results = association.get("results", []) if isinstance(association, dict) else association
-        return {item["id"] for item in results if isinstance(item, dict) and "id" in item}
 
     def manage_associations(
         self,
@@ -606,8 +590,6 @@ class DirectHTTPClient(BaseAPIClient):
             assoc_path = f"/api/{service}/v{self.get_api_version(service)}/{assoc_path.lstrip('/')}"
         current_data = self.search_api(assoc_path, return_all=True, max_objects=100000)
         current_ids = {item["id"] for item in current_data.get("results", [])}
-        parent_ids = self._parent_association_ids(base_path, resource_id, association_field, service)
-        current_ids.update(parent_ids)
         if preserve_existing:
             desired_ids.update(current_ids)
         assoc_url = self._build_url(assoc_path, service=service)
@@ -620,8 +602,6 @@ class DirectHTTPClient(BaseAPIClient):
             try:
                 self._make_request("POST", assoc_url, operation="associate", resource=association_field, json={"id": rid, "associate": True})
             except APIError as e:
-                if rid in parent_ids:
-                    continue
                 details = {**e.details, "association_id": rid}
                 raise APIError(
                     message=f"Failed to associate {association_field} ID {rid}: {e.message}",
@@ -788,6 +768,8 @@ class DirectHTTPClient(BaseAPIClient):
         Returns:
             Raw API response dict.
         """
+        query_params = normalize_query_params(query_params)
+
         # Lazy initialization
         if not self._authenticated:
             try:

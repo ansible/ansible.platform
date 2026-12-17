@@ -7,9 +7,11 @@ from __future__ import absolute_import, division, print_function
 
 import unittest
 from unittest.mock import MagicMock, patch
+from urllib.parse import parse_qs, urlsplit
 
 from ansible_collections.ansible.platform.plugins.plugin_utils.manager.platform_manager import PlatformService
 from ansible_collections.ansible.platform.plugins.plugin_utils.platform.config import GatewayConfig
+from requests import Request
 
 
 def _make_platform_service(base_url="https://gw.example.com"):
@@ -71,6 +73,17 @@ class TestSearchApiPagination(unittest.TestCase):
                         self.svc.search_api("users", query_params=query_params)
 
                 mock_req.assert_not_called()
+
+    def test_list_membership_is_one_operand_and_explicit_or_filters_repeat(self):
+        filters = {"id__in": [10, 117], "or__not__status__in": ["failed", "error"], "name__in": "first,second"}
+        with patch.object(self.svc, "_make_request", return_value=_resp({"results": []})) as mock_req:
+            self.svc.search_api("jobs", query_params=filters, service="controller")
+
+        request = Request("GET", mock_req.call_args.args[1], params=mock_req.call_args.kwargs["params"]).prepare()
+        self.assertEqual(
+            parse_qs(urlsplit(request.url).query), {"id__in": ["10,117"], "or__not__status__in": ["failed", "error"], "name__in": ["first,second"]}
+        )
+        self.assertEqual(filters["id__in"], [10, 117])
 
     def test_absolute_next_url_passed_through_unchanged(self):
         """If 'next' is already absolute it must be used as-is."""

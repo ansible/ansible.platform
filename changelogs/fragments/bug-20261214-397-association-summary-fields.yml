@@ -1,2 +1,0 @@
-bugfixes:
-  - Use parent ``summary_fields`` when association sublists hide objects from delegated administrators, avoiding false changes and repeated 403 writes (BUG-20261214-397).

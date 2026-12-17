@@ -1,2 +1,2 @@
 bugfixes:
-  - "Preserve list-valued ``platform_api`` query parameters and honor an explicit ``max_objects: 0`` value (BUG-20261214-091)."
+  - "Encode lists for ``__in`` filters as comma-separated values, preserve repeated ``or__`` filters, and honor ``max_objects: 0`` (BUG-20261214-091)."
