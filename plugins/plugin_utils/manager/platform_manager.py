@@ -1310,9 +1310,9 @@ class PlatformService(BaseAPIClient):
             desired_ids.update(current_ids)
         assoc_url = self._build_url(assoc_path, service=service)
 
-        parent_ids = self._parent_association_ids(base_path, resource_id, association_field, service)
-
+        parent_ids = None
         if check_mode:
+            parent_ids = self._parent_association_ids(base_path, resource_id, association_field, service)
             current_ids.update(parent_ids)
             return desired_ids != current_ids
 
@@ -1322,6 +1322,8 @@ class PlatformService(BaseAPIClient):
                 response = self.session.post(assoc_url, json={"id": rid, "associate": True}, timeout=self.request_timeout, verify=self.requests_verify)
                 response.raise_for_status()
             except _get_requests().exceptions.HTTPError as e:
+                if parent_ids is None:
+                    parent_ids = self._parent_association_ids(base_path, resource_id, association_field, service)
                 if rid in parent_ids:
                     continue
                 raise ValueError(f"Failed to associate {association_field} ID {rid}: {e}") from e
@@ -1502,6 +1504,11 @@ class PlatformService(BaseAPIClient):
         Raises:
             ValueError: When the HTTP request fails or max_objects is exceeded
         """
+        if query_params:
+            invalid = {k for k, v in query_params.items() if v is None or (isinstance(v, list) and not v)}
+            if invalid:
+                raise ValueError(f"Query filter(s) {', '.join(sorted(invalid))} have empty values (None or []); set an explicit value or remove them")
+
         self.record_activity()
         url = self._build_url(endpoint, service=service)
         response = self._make_request("get", url, operation="search_api", resource=endpoint, params=query_params or {})

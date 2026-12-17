@@ -63,6 +63,15 @@ class TestSearchApiPagination(unittest.TestCase):
         self.assertEqual(mock_req.call_args.args[1], "https://gw.example.com/api/controller/v2/workflow_jobs/42/workflow_nodes/")
         self.assertEqual(mock_req.call_args.kwargs["params"], {"job__name": "Approval"})
 
+    def test_empty_query_filters_are_rejected_before_request(self):
+        for query_params, filter_name in (({"username": None}, "username"), ({"id__in": []}, "id__in")):
+            with self.subTest(query_params=query_params):
+                with patch.object(self.svc, "_make_request") as mock_req:
+                    with self.assertRaisesRegex(ValueError, filter_name):
+                        self.svc.search_api("users", query_params=query_params)
+
+                mock_req.assert_not_called()
+
     def test_absolute_next_url_passed_through_unchanged(self):
         """If 'next' is already absolute it must be used as-is."""
         page1 = {"count": 2, "results": [{"id": 1}], "next": "https://gw.example.com/api/controller/v2/job_templates/?page=2", "previous": None}
