@@ -129,7 +129,7 @@
 
     - name: Change description of Team 1
       ansible.platform.team:
-        name: "{{ team1.id }}"
+        name: "{{ team1.team.id }}"
         organization: "{{ org1.id }}"
         description: New Description of Team 1
       register: new_team_1
@@ -138,7 +138,7 @@
       ansible.builtin.assert:
         that:
           - new_team_1 is changed
-          - new_team_1.id == team1.id
+          - new_team_1.team.id == team1.team.id
 
     - name: Redo Team 3 with state as exists
       ansible.platform.team:
@@ -166,7 +166,7 @@
 
     - name: Validate delete of non-existing team via invalid name
       ansible.platform.team:
-        name: "{{ team1.id }}" # Check absence by wrong name
+        name: "{{ team1.team.id }}" # Check absence by wrong name
         organization: "{{ org2.name }}"
         state: absent
       register: non_existent_delete
@@ -178,7 +178,7 @@
 
     - name: Rename a team
       ansible.platform.team:
-        name: "{{ team1.id }}"
+        name: "{{ team1.team.id }}"
         organization: "{{ org1.name }}"
         new_name: "{{ test_id }}-Team1-New"
       register: new_team1
@@ -187,7 +187,7 @@
       ansible.builtin.assert:
         that:
           - new_team1 is changed
-          - team1.id == new_team1.id
+          - team1.team.id == new_team1.team.id
 
     - name: Change a teams organization
       ansible.platform.team:
@@ -208,7 +208,7 @@
     - name: Delete Team1
       ansible.platform.team:
         state: absent
-        name: "{{ team1.id }}"
+        name: "{{ team1.team.id }}"
         organization: "{{ org1.id }}"
       when: team1 is defined and org1 is defined
 

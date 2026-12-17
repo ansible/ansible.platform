@@ -121,7 +121,6 @@
           - update_result.eda_credential_input_source.metadata.secret_path == "secret/updated"
           - update_result.eda_credential_input_source.metadata.secret_key == "new_password"
 
-
     # <Exists — check presence> -------------------
     - name: Check credential input source exists
       ansible.platform.eda_credential_input_source:
@@ -137,7 +136,8 @@
         that:
           - exists_result is not changed
           - exists_result.exists | bool
-          - exists_result.input_field_name == "password"
+          - exists_result.id is defined
+          - exists_result.eda_credential_input_source.input_field_name == "password"
           - exists_result.eda_credential_input_source.metadata == update_result.eda_credential_input_source.metadata
 
     # <Delete> -------------------
@@ -155,7 +155,7 @@
       ansible.builtin.assert:
         that:
           - check_delete_result is changed
-          - check_delete_result.id == create_result.eda_credential_input_source.id
+          - check_delete_result.eda_credential_input_source.id == create_result.eda_credential_input_source.id
 
     - name: Delete credential input source
       ansible.platform.eda_credential_input_source:

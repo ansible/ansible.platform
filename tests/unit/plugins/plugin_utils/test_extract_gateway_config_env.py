@@ -147,25 +147,39 @@ class TestCredentialsFromEnv(unittest.TestCase):
         token would leave a username with no password and no token."""
         cfg = extract_gateway_config(
             task_args={},
-            host_vars={"gateway_hostname": "https://gw.example", "aap_token": {"token": "host-tok", "id": 1}},
+            host_vars={
+                "gateway_hostname": "https://gw.example",
+                "aap_token": {"token": "host-tok", "id": 1},
+                "ansible_facts": {"aap_token": {"token": "host-tok", "id": 1}},
+            },
             environment={"GATEWAY_USERNAME": "admin"},
         )
         self.assertEqual(cfg.oauth_token, "host-tok")
 
-    def test_env_credentials_do_not_suppress_inventory_token(self):
-        """Same guard with both username and password exported."""
+    def test_env_credentials_suppress_token_module_fact(self):
+        """A token-module fact must not override a complete environment credential pair."""
         cfg = extract_gateway_config(
             task_args={},
-            host_vars={"gateway_hostname": "https://gw.example", "aap_token": {"token": "host-tok", "id": 1}},
+            host_vars={
+                "gateway_hostname": "https://gw.example",
+                "aap_token": {"token": "host-tok", "id": 1},
+                "ansible_facts": {"aap_token": {"token": "host-tok", "id": 1}},
+            },
             environment={"GATEWAY_USERNAME": "admin", "GATEWAY_PASSWORD": "secret"},
         )
-        self.assertEqual(cfg.oauth_token, "host-tok")
+        self.assertIsNone(cfg.oauth_token)
+        self.assertEqual(cfg.username, "admin")
+        self.assertEqual(cfg.password, "secret")
 
     def test_task_credentials_still_suppress_inventory_token(self):
         """The original guard is preserved: explicit task credentials win over the fact."""
         cfg = extract_gateway_config(
             task_args={"gateway_username": "admin", "gateway_password": "secret"},
-            host_vars={"gateway_hostname": "https://gw.example", "aap_token": {"token": "host-tok", "id": 1}},
+            host_vars={
+                "gateway_hostname": "https://gw.example",
+                "aap_token": {"token": "host-tok", "id": 1},
+                "ansible_facts": {"aap_token": {"token": "host-tok", "id": 1}},
+            },
             environment={},
         )
         self.assertIsNone(cfg.oauth_token)
@@ -178,10 +192,24 @@ class TestCredentialsFromEnv(unittest.TestCase):
                 "gateway_username": "admin",
                 "gateway_password": "secret",
                 "aap_token": {"token": "host-tok", "id": 1},
+                "ansible_facts": {"aap_token": {"token": "host-tok", "id": 1}},
             },
             environment={},
         )
         self.assertIsNone(cfg.oauth_token)
+
+    def test_env_token_keeps_precedence_over_env_credentials(self):
+        cfg = extract_gateway_config(
+            task_args={},
+            host_vars={},
+            environment={
+                "GATEWAY_HOSTNAME": "https://gw.example",
+                "GATEWAY_USERNAME": "admin",
+                "GATEWAY_PASSWORD": "secret",
+                "GATEWAY_API_TOKEN": "env-tok",
+            },
+        )
+        self.assertEqual(cfg.oauth_token, "env-tok")
 
 
 class TestValidateCertsFromEnv(unittest.TestCase):
@@ -318,3 +346,19 @@ class TestEnvDefaultsToOsEnviron(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_generic_ansible_connection_vars_are_ignored():
+    """ansible_host/user/password are SSH vars, not gateway connection vars."""
+    cfg = extract_gateway_config(
+        task_args={"aap_hostname": "https://gateway.example"},
+        host_vars={
+            "ansible_host": "https://wrong.example",
+            "ansible_user": "wrong_user",
+            "ansible_password": "wrong_pass",
+        },
+        environment={},
+    )
+    assert cfg.base_url == "https://gateway.example"
+    assert cfg.username is None
+    assert cfg.password is None

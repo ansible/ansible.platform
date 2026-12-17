@@ -662,6 +662,14 @@ class BaseAPIClient(ABC):
         select_operations = getattr(mixin_class, "get_create_update_endpoint_operations", None)
         return select_operations(ansible_data) if select_operations else mixin_class.get_endpoint_operations()
 
+    def _complete_update_response(self, api_result: dict, resource_id: int | str | None, mixin_class: type, context: TransformContext) -> dict:
+        """Read back an updated resource when its response lacks required fields."""
+        required_fields = getattr(mixin_class, "required_update_response_fields", ())
+        if all(field in api_result for field in required_fields):
+            return api_result
+        detail_path = mixin_class.get_endpoint_operations()["get"].path.format(id=resource_id)
+        return self.search_api(detail_path, service=context.service)
+
     def _execute_singleton_mutation(self, module_name: str, ansible_data: Any, mixin_class: type, context: TransformContext) -> dict:
         """Execute a mixin's mutation plan through the shared SDK transports.
 

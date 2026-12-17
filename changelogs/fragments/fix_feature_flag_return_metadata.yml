@@ -1,0 +1,7 @@
+---
+bugfixes:
+  - >-
+    Return the documented Gateway metadata in the nested ``feature_flag``
+    result, including ``toggle_type`` and the computed ``state`` when Gateway
+    supplies it.
+...

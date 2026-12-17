@@ -32,8 +32,14 @@ Each layer catches different classes of bugs. All three must pass before a PR is
 ## SECTION 1: Layer 1 — Unit Tests
 
 **Location**: `tests/unit/`  
-**Runner**: `pytest tests/unit/ -v`  
+**Runner**: `make collection-install && cd /tmp/collections/ansible_collections/ansible/platform && python -m pytest tests/unit/ -v`  
 **Requires**: `pip install ansible-core pytest`
+
+> **Note**: Running `pytest` directly from the repository root will fail with
+> `ModuleNotFoundError: No module named 'ansible_collections'` unless the checkout
+> is nested inside an `ansible_collections/ansible/platform/` directory structure.
+> Use `make collection-install` first, then run pytest from the installed collection
+> path, or use the CI workflow layout shown below.
 
 Unit tests validate framework components in isolation, with no network calls and no
 subprocesses. All external dependencies (HTTP sessions, manager processes, filesystem

@@ -273,6 +273,7 @@
         that:
           - change_app6 is changed
           - change_app6.id == app6.id
+          - change_app6.application.app_url == ""
 
     - name: Delete not existent ID
       ansible.platform.application:
