@@ -9,7 +9,7 @@
     cred_name: "EDA-Credential-Test-{{ test_id }}"
     cred_copy_name: "EDA-Credential-Copy-{{ test_id }}"
     cred_prefix_name: "EDA-Credential-Prefix-{{ test_id }}"
-    cred_prefix_shadow_name: "{{ cred_prefix_name }}-shadow"
+    cred_prefix_shadow_name: "EDA-Credential-Prefix-{{ test_id }}-shadow"
 
 - name: Run Tests
   module_defaults:
