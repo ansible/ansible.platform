@@ -66,7 +66,7 @@ def test_notification_configuration_secret_replacement_forces_update():
             True,
             "previous",
             None,
-            {"changed": True, "failed": False, "notification_template": {"id": 42, "name": "Webhook"}},
+            {"changed": True, "failed": False, "id": 42, "notification_template": {"id": 42, "name": "Webhook"}},
             id="check-mode",
         ),
     ],

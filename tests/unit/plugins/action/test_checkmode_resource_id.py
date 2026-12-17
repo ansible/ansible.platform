@@ -4,8 +4,6 @@
 """Regression coverage for check-mode resource IDs."""
 
 
-
-
 def test_checkmode_update_result_exposes_top_level_id():
     # The check-mode result contract mirrors the delete/no-op paths.
     resource = type("Resource", (), {"id": 296})()

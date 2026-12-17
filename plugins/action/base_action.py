@@ -643,9 +643,7 @@ class BaseResourceActionPlugin(ActionBase):
         # into restoring explicitly supplied nulls after validation below.
         documented_fields = argspec.get("argument_spec", {})
         validation_args = {
-            key: value
-            for key, value in self._task.args.items()
-            if value is not None and (key not in self._READ_ONLY_FIELDS or key in documented_fields)
+            key: value for key, value in self._task.args.items() if value is not None and (key not in self._READ_ONLY_FIELDS or key in documented_fields)
         }
         validated_input = self._validate_data(validation_args, argspec, "input")
         validated_params = dict(validated_input.validated_parameters)
