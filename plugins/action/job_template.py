@@ -7,9 +7,15 @@ from __future__ import absolute_import, division, print_function
 
 __metaclass__ = type
 
+from typing import Any
+
 from ansible_collections.ansible.platform.plugins.action.base_action import BaseResourceActionPlugin
 from ansible_collections.ansible.platform.plugins.plugin_utils.ansible_models.job_template import AnsibleJobTemplate
-from ansible_collections.ansible.platform.plugins.plugin_utils.api.controller.v2.job_template import BASE_PATH, resolve_inventory_id
+from ansible_collections.ansible.platform.plugins.plugin_utils.api.controller.v2.job_template import (
+    BASE_PATH,
+    resolve_inventory_id,
+    resolve_job_template_organization,
+)
 
 # sub-endpoint name -> (lookup_endpoint, lookup_field) used to resolve association items to IDs.
 _ASSOC_MAP = {
@@ -39,6 +45,34 @@ class ActionModule(BaseResourceActionPlugin):
         }
         | set(_ASSOC_MAP)
     )
+
+    def _find_existing_resource(self, manager: Any, resource_data: dict) -> dict:
+        """Find the destination, using its ID once Controller has made the copy.
+
+        Args:
+            manager: Client used to query Controller.
+            resource_data: Validated job template selectors.
+
+        Returns:
+            dict: The matching job template.
+
+        Raises:
+            ValueError: If the newly copied template cannot be read.
+        """
+        if self._copied_template_id is None:
+            return super()._find_existing_resource(manager, resource_data)
+
+        # A copy initially inherits the source project. Apply the requested
+        # project and other overrides to that copy even if its scope differs.
+        try:
+            found = super()._find_existing_resource(manager, {"name": str(self._copied_template_id)})
+        except Exception as exc:
+            if not self._is_resource_not_found(exc):
+                raise
+            raise ValueError(f"Could not read copied job template ID {self._copied_template_id}") from exc
+        if found.get("id") != self._copied_template_id:
+            raise ValueError(f"Could not read copied job template ID {self._copied_template_id}")
+        return found
 
     def _should_update(self, desired_data, current_data):
         """Compare user-facing FK names or IDs without treating organization as a JT field."""
@@ -81,16 +115,17 @@ class ActionModule(BaseResourceActionPlugin):
         check_mode = self._task.check_mode
 
         # copy_from replaces create: copy the source resource under the new name first.
-        # The normal CRUD flow below then finds the newly copied resource by name and
+        # The normal CRUD flow below then finds the newly copied resource by ID and
         # applies any remaining parameters as an update, exactly like the idempotent
         # create-or-update path does for a plain create. Mirrors the legacy
         # awx_collection job_template module's copy_from.
         # Never actually copy under check_mode — the subsequent CRUD call still runs and
         # (not finding a resource under the target name) reports a simulated create.
         copied = False
+        self._copied_template_id = None
         if copy_from and state not in ("absent", "exists") and not check_mode:
             try:
-                self._validate_action_input()
+                params = self._validate_action_input().validated_params
             except Exception as exc:
                 return {"changed": False, "failed": True, "msg": str(exc)}
             try:
@@ -98,12 +133,22 @@ class ActionModule(BaseResourceActionPlugin):
                 self._task_vars = task_vars
                 manager, facts_to_set = self._get_or_spawn_manager(task_vars)
                 self._client = manager
-                existing = manager.search_api(BASE_PATH, query_params={"name": name})
-                if not any(item.get("name") == name for item in existing.get("results", [])):
-                    manager.copy_resource(self.MODULE_NAME, copy_from, name, BASE_PATH, service=_SERVICE)
+                organization_id = resolve_job_template_organization(manager, params.get("organization"))
+                destination = {"name": str(name), "organization": str(organization_id) if organization_id is not None else None, "_platform_find_by_name": True}
+                try:
+                    existing = self._find_existing_resource(manager, destination)
+                except Exception as exc:
+                    if not self._is_resource_not_found(exc):
+                        raise
+                    existing = {}
+                if not existing.get("id"):
+                    copy_result = manager.copy_resource(self.MODULE_NAME, copy_from, name, BASE_PATH, service=_SERVICE)
                     copied = True
+                    self._copied_template_id = copy_result.get("id")
+                    if not self._copied_template_id:
+                        raise ValueError("Controller did not return an ID for the copied job template")
             except Exception as exc:
-                return {"changed": False, "failed": True, "msg": "Failed to copy from '%s': %s" % (copy_from, exc)}
+                return {"changed": copied, "failed": True, "msg": "Failed to copy from '%s': %s" % (copy_from, exc)}
 
         result = super().run(tmp, task_vars)
         if copied:

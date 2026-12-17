@@ -67,6 +67,18 @@ _SCALAR_FIELDS = (
 _WRITABLE_FIELDS = ("name",) + _SCALAR_FIELDS + ("inventory", "project", "execution_environment", "webhook_credential", "extra_vars")
 
 
+def resolve_job_template_organization(manager: Any, organization: str | int | None) -> int | None:
+    """Resolve an optional organization in Controller's ID space."""
+    if organization is None:
+        return None
+    if str(organization).strip().isdigit():
+        return int(organization)
+    organization_id = manager.lookup_resource_id("organizations", "name", organization, service="controller")
+    if organization_id is None:
+        raise ValueError("Could not resolve organization %r to an ID" % organization)
+    return organization_id
+
+
 def resolve_inventory_id(manager: Any, inventory: str | int, organization: str | int | None = None, *, service: str = "controller") -> Optional[int]:
     """Resolve an inventory reference in its effective organization scope."""
     if str(inventory).isdigit():
@@ -170,6 +182,16 @@ class JobTemplateTransformMixin_v2(BaseTransformMixin):
         manager = getattr(context, "manager", None) if isinstance(context, TransformContext) else context.get("manager")
         service = getattr(context, "service", "controller") if isinstance(context, TransformContext) else context.get("service", "controller")
 
+        organization = getattr(ansible_instance, "organization", None)
+        organization_id = resolve_job_template_organization(manager, organization)
+
+        if op == "find":
+            # Only the organization is used to scope the lookup. Write references
+            # such as project may be missing even when the template exists.
+            return APIJobTemplate_v2(organization=organization_id)
+        if organization_id is not None:
+            api_data["organization"] = organization_id
+
         # Create: use name; Update: use new_name if set, else echo back current name.
         name = getattr(ansible_instance, "name", None)
         new_name = getattr(ansible_instance, "new_name", None)
@@ -193,17 +215,6 @@ class JobTemplateTransformMixin_v2(BaseTransformMixin):
                 raise TypeError(f"extra_vars must be dict, got {type(extra_vars).__name__}")
             api_data["extra_vars"] = json.dumps(extra_vars)
 
-        organization = getattr(ansible_instance, "organization", None)
-        organization_id = None
-        if organization is not None:
-            organization_id = (
-                int(organization)
-                if str(organization).strip().isdigit()
-                else manager.lookup_resource_id("organizations", "name", organization, service="controller")
-            )
-            if organization_id is None:
-                raise ValueError("Could not resolve organization %r to an ID" % organization)
-            api_data["organization"] = organization_id
         organization_scope = {"organization": organization_id} if organization_id is not None else None
         lookup_kwargs: Dict[str, Any] = {"service": service}
         if organization_scope:
