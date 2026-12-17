@@ -5,6 +5,7 @@
 
 from unittest.mock import MagicMock
 
+from ansible_collections.ansible.platform.plugins.plugin_utils.manager.platform_manager import PlatformService
 from ansible_collections.ansible.platform.plugins.plugin_utils.platform.direct_client import DirectHTTPClient
 
 
@@ -18,6 +19,19 @@ def _client():
     client.search_api = MagicMock()
     client._make_request = MagicMock()
     return client
+
+
+def _service():
+    service = PlatformService.__new__(PlatformService)
+    service.record_activity = MagicMock()
+    service.base_url = "https://gateway.example"
+    service.request_timeout = 30
+    service.verify_ssl = True
+    service.ca_bundle = None
+    service.session = MagicMock()
+    service.search_api = MagicMock()
+    service._lookup_resource_ids = MagicMock(return_value={})
+    return service
 
 
 def test_check_mode_uses_parent_summary_associations():
@@ -35,16 +49,41 @@ def test_check_mode_uses_parent_summary_associations():
     client._make_request.assert_not_called()
 
 
-def test_forbidden_association_is_ignored_when_parent_reports_it_present():
+def test_parent_summary_association_is_not_posted_again():
     client = _client()
     client.search_api.side_effect = [
         {"results": []},
         {"summary_fields": {"input_inventories": {"results": [{"id": 42}]}}},
     ]
-    client._make_request.side_effect = Exception("403")
-
-    # The direct client catches APIError specifically; use a lightweight APIError.
-    from ansible_collections.ansible.platform.plugins.plugin_utils.platform.exceptions import APIError
-
-    client._make_request.side_effect = APIError("forbidden", status_code=403)
     assert client.manage_associations("/api/controller/v2/inventories", 7, "input_inventories", [42], "inventories", "id", service="controller") is False
+    client._make_request.assert_not_called()
+
+
+def test_apply_mode_reconciles_parent_summary_associations_for_both_clients():
+    for client in (_client(), _service()):
+        client.search_api.side_effect = [
+            {"results": []},
+            {"summary_fields": {"input_inventories": {"results": [{"id": 42}]}}},
+        ]
+        transport = client._make_request if isinstance(client, DirectHTTPClient) else client.session.post
+
+        changed = client.manage_associations("/api/controller/v2/inventories", 7, "input_inventories", [], "inventories", "id", service="controller")
+
+        assert changed is True
+        assert transport.call_args.kwargs["json"] == {"id": 42, "disassociate": True}
+
+
+def test_preserve_existing_keeps_parent_summary_only_associations_for_both_clients():
+    for client in (_client(), _service()):
+        client.search_api.side_effect = [
+            {"results": []},
+            {"summary_fields": {"input_inventories": {"results": [{"id": 42}]}}},
+        ]
+        transport = client._make_request if isinstance(client, DirectHTTPClient) else client.session.post
+
+        changed = client.manage_associations(
+            "/api/controller/v2/inventories", 7, "input_inventories", [], "inventories", "id", service="controller", preserve_existing=True
+        )
+
+        assert changed is False
+        transport.assert_not_called()
