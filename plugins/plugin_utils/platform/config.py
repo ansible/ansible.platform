@@ -325,34 +325,26 @@ def extract_gateway_config(
         or _env_first(environment, "password")
     )
 
-    # Only credentials given explicitly in the task or inventory suppress the
-    # token fallbacks below.  Environment credentials must NOT, because the
-    # environment ranks below inventory: an exported GATEWAY_USERNAME left over
-    # in a developer shell would otherwise discard an inventory aap_token and
-    # leave a username with no password and no token.
+    # A complete username/password pair from task or inventory suppresses
+    # fallback tokens. A resolved pair also suppresses injected token facts.
     has_explicit_credentials = bool(
-        task_args.get("aap_username")
-        or task_args.get("gateway_username")
-        or host_vars.get("aap_username")
-        or host_vars.get("gateway_username")
-        or task_args.get("aap_password")
-        or task_args.get("gateway_password")
-        or host_vars.get("aap_password")
-        or host_vars.get("gateway_password")
+        (task_args.get("aap_username") or task_args.get("gateway_username") or host_vars.get("aap_username") or host_vars.get("gateway_username"))
+        and (task_args.get("aap_password") or task_args.get("gateway_password") or host_vars.get("aap_password") or host_vars.get("gateway_password"))
     )
+
+    # Ansible injects facts at the top level and also keeps them in ansible_facts.
+    # Compare against the fact because inventory tokens can also be dictionaries.
+    aap_token_candidate = host_vars.get("aap_token")
+    facts = host_vars.get("ansible_facts")
+    token_fact = facts.get("aap_token") if isinstance(facts, Mapping) else None
+    is_token_module_fact = isinstance(token_fact, Mapping) and aap_token_candidate == token_fact
+    has_resolved_credentials = bool(gateway_username and gateway_password)
+
     gateway_token_raw = (
         task_args.get("aap_token")
         or task_args.get("gateway_token")
         or host_vars.get("gateway_token")
-        or
-        # Only fall back to the aap_token ansible_fact when no username/password
-        # credentials are available.  The token module stores a read-scoped token
-        # in aap_token after creation; picking it up here would cause all
-        # subsequent tasks in the same play to authenticate as that limited token
-        # instead of the admin user, leading to 403 errors.
-        (host_vars.get("aap_token") if not has_explicit_credentials else None)
-        # Same guard for the environment: an exported token must not override
-        # username/password credentials supplied by the task or inventory.
+        or (aap_token_candidate if not has_explicit_credentials and not (is_token_module_fact and has_resolved_credentials) else None)
         or (_env_first(environment, "token") if not has_explicit_credentials else None)
     )
     # The token module sets aap_token as a dict ({"token": "...", "id": ...}).

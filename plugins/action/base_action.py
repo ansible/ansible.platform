@@ -27,6 +27,7 @@ from dataclasses import asdict, fields
 from functools import lru_cache
 from pathlib import Path
 from typing import Any, Dict, NamedTuple, Optional, Tuple, Union
+from urllib.parse import urlsplit
 
 import yaml
 from ansible.errors import AnsibleError
@@ -69,6 +70,43 @@ def _api_version_registry() -> APIVersionRegistry:
 # Ansible correctly wires up the file handler.
 # ---------------------------------------------------------------------------
 display = Display()
+
+_GATEWAY_HOST_VAR_NAMES = ("aap_hostname", "gateway_hostname", "gateway_url")
+_GATEWAY_CONNECTION_VAR_NAMES = frozenset(
+    {
+        *_GATEWAY_HOST_VAR_NAMES,
+        "aap_username",
+        "gateway_username",
+        "aap_password",
+        "gateway_password",
+        "aap_token",
+        "gateway_token",
+        "aap_validate_certs",
+        "gateway_validate_certs",
+        "validate_certs",
+        "aap_ca_bundle",
+        "gateway_ca_bundle",
+        "ansible_platform_ca_bundle",
+        "aap_request_timeout",
+        "gateway_request_timeout",
+        "request_timeout",
+        "aap_max_retries",
+        "max_retries",
+        "aap_retry_backoff_factor",
+        "retry_backoff_factor",
+        "persistent_manager_idle_timeout",
+        "platform_connection_mode",
+    }
+)
+
+
+def _gateway_url_identity(url: str) -> tuple[str, Optional[str], Optional[int], str, str, str]:
+    """Normalize the Gateway endpoint for comparison with a connection URL."""
+    parsed = urlsplit(url)
+    port = parsed.port
+    if port is None:
+        port = {"http": 80, "https": 443}.get(parsed.scheme)
+    return parsed.scheme, parsed.hostname, port, parsed.path.rstrip("/"), parsed.query, parsed.fragment
 
 
 class ValidatedActionInput(NamedTuple):
@@ -485,6 +523,7 @@ class BaseResourceActionPlugin(ActionBase):
             "aap_ca_bundle",
             "gateway_ca_bundle",
             "ansible_platform_ca_bundle",
+            "persistent_manager_idle_timeout",
         }
     )
     _ANSIBLE_DIRECTIVES = frozenset({"state", "new_name"})
@@ -808,6 +847,52 @@ class BaseResourceActionPlugin(ActionBase):
             explicit_items.append({key: validated_item[key] for key in supplied_fields})
         return explicit_items
 
+    def _delegated_gateway_vars(self, task_vars: dict) -> Optional[dict]:
+        """Return the delegated host's variable mapping when delegation is active."""
+        delegate_to = getattr(self._task, "delegate_to", None)
+        if not isinstance(delegate_to, str) or not delegate_to:
+            return None
+
+        delegated_vars_by_host = task_vars.get("ansible_delegated_vars")
+        if not isinstance(delegated_vars_by_host, dict):
+            return None
+
+        delegated_vars = delegated_vars_by_host.get(delegate_to)
+        return delegated_vars if isinstance(delegated_vars, dict) else None
+
+    def _effective_gateway_task_vars(self, task_vars: dict) -> dict:
+        """Use delegated-host variables without inheriting the original host's Gateway settings."""
+        delegated_vars = self._delegated_gateway_vars(task_vars)
+        if delegated_vars is None:
+            return task_vars
+
+        # Remove all Gateway aliases first so an original-host alias cannot outrank
+        # a different alias supplied by the delegated host (or leak credentials).
+        effective = {key: value for key, value in task_vars.items() if key not in _GATEWAY_CONNECTION_VAR_NAMES}
+        effective.update(delegated_vars)
+        effective["inventory_hostname"] = getattr(self._task, "delegate_to")
+        return effective
+
+    def _template_gateway_task_vars(self, task_vars: dict, *, template_vars: Optional[dict] = None) -> dict:
+        """Template Gateway settings, optionally against delegated-host variables."""
+        effective = dict(task_vars)
+        original_available_variables = None
+        try:
+            if template_vars is not None:
+                original_available_variables = self._templar.available_variables
+                self._templar.available_variables = template_vars
+
+            for key in _GATEWAY_CONNECTION_VAR_NAMES.intersection(effective):
+                try:
+                    effective[key] = self._templar.template(effective[key])
+                except Exception:
+                    if not self._task.no_log:
+                        self._display.warning(f"Could not template connection variable {key}")
+        finally:
+            if template_vars is not None:
+                self._templar.available_variables = original_available_variables
+        return effective
+
     def _get_or_spawn_manager(self, task_vars: dict) -> Tuple[Union["DirectHTTPClient", "ManagerRPCClient"], Optional[Dict[str, Any]]]:
         """
         Dispatcher: Get connection client from the connection plugin.
@@ -841,6 +926,11 @@ class BaseResourceActionPlugin(ActionBase):
         # Import platform SDK modules
         from ansible_collections.ansible.platform.plugins.plugin_utils.platform.config import extract_gateway_config
 
+        # Ansible keeps the original host in task_vars for delegated tasks.
+        # Connection settings and their templates must come from the delegated host.
+        delegated_gateway_vars = self._delegated_gateway_vars(task_vars)
+        effective_task_vars = self._effective_gateway_task_vars(task_vars)
+
         # Collect task-level environment vars (e.g. SSL_CERT_FILE, REQUESTS_CA_BUNDLE, proxy
         # settings) and inventory aap_ca_bundle BEFORE dispatching so they reach the manager
         # subprocess regardless of which connection mode is in use (local, http-direct, http-persistent).
@@ -856,7 +946,23 @@ class BaseResourceActionPlugin(ActionBase):
         if task_env:
             self._display.vvvv(f"Forwarding {len(task_env)} task-level env var(s) to manager: {list(task_env.keys())}")
 
-        gateway_config = extract_gateway_config(task_args=self._task.args, host_vars=task_vars, environment=ChainMap(task_env, os.environ))
+        templated_task_vars = self._template_gateway_task_vars(effective_task_vars, template_vars=delegated_gateway_vars)
+        connection_vars = task_vars if delegated_gateway_vars is None else delegated_gateway_vars
+        ansible_host = self._play_context.remote_addr or connection_vars.get("ansible_host")
+        generic_http_url = (
+            self._connection.transport == "ansible.platform.http"
+            and isinstance(ansible_host, str)
+            and not any(self._task.args.get(key) or templated_task_vars.get(key) for key in _GATEWAY_HOST_VAR_NAMES)
+            and urlsplit(ansible_host).scheme in {"http", "https"}
+        )
+        gateway_config = extract_gateway_config(
+            task_args=self._task.args,
+            host_vars=templated_task_vars,
+            required=not generic_http_url,
+            environment=ChainMap(task_env, os.environ),
+        )
+        if generic_http_url and _gateway_url_identity(ansible_host) != _gateway_url_identity(gateway_config.base_url):
+            raise AnsibleError("Set aap_hostname to select the Gateway for ansible.platform.http. An ansible_host URL does not set the Gateway.")
 
         # DISPATCHER: Delegate to connection plugin's get_client() when available;
         # otherwise support connection: local by spawning an ephemeral manager.
@@ -864,7 +970,7 @@ class BaseResourceActionPlugin(ActionBase):
             if hasattr(self._connection, "get_client"):
                 self._display.vvvv(f"Dispatching to connection plugin get_client() (type={type(self._connection).__name__})")
 
-                client, facts_to_set = self._connection.get_client(task_vars, gateway_config, task_env=task_env or None)
+                client, facts_to_set = self._connection.get_client(effective_task_vars, gateway_config, task_env=task_env or None)
                 self._display.vvvv(f"Got client from connection plugin: {type(client).__name__}")
                 return client, facts_to_set
             else:
@@ -875,7 +981,7 @@ class BaseResourceActionPlugin(ActionBase):
                 )
                 from ansible_collections.ansible.platform.plugins.plugin_utils.manager.process_manager import spawn_ephemeral_client
 
-                client, facts_to_set = spawn_ephemeral_client(task_vars, gateway_config, task_env=task_env or None)
+                client, facts_to_set = spawn_ephemeral_client(effective_task_vars, gateway_config, task_env=task_env or None)
                 return client, facts_to_set
         except Exception as e:
             tb = traceback.format_exc()
