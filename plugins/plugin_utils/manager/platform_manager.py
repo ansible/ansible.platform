@@ -564,6 +564,7 @@ class PlatformService(BaseAPIClient):
         include_nulls = ansible_data_dict.pop("_platform_enforced", False)
         force_update = ansible_data_dict.pop("_platform_force_update", False)
         check_mode = ansible_data_dict.pop("_platform_check_mode", False)
+        find_by_name = ansible_data_dict.pop("_platform_find_by_name", False)
         if not isinstance(check_mode, bool):
             raise ValueError("_platform_check_mode must be a boolean")
 
@@ -585,6 +586,7 @@ class PlatformService(BaseAPIClient):
             explicit_null_fields=explicit_null_fields,
             force_update=force_update,
             check_mode=check_mode,
+            find_by_name=find_by_name,
         )
 
         try:
@@ -777,6 +779,7 @@ class PlatformService(BaseAPIClient):
                 return result
 
         api_result = self._execute_operations(operations, api_data, context, required_for="update", fields_to_null=fields_to_null)
+        api_result = self._complete_update_response(api_result, resource_id, mixin_class, context)
 
         # REVERSE TRANSFORM: API -> Ansible
         if api_result:
@@ -1002,7 +1005,9 @@ class PlatformService(BaseAPIClient):
             return asdict(ansible_instance)
 
         lookup_field = mixin_class.get_lookup_field()
-        unique_value = getattr(ansible_data, lookup_field, None) or getattr(ansible_data, "id", None)
+        unique_value = getattr(ansible_data, lookup_field, None)
+        if not context.find_by_name:
+            unique_value = unique_value or getattr(ansible_data, "id", None)
 
         # Support composite-key lookups via get_find_list_query_params.
         # Use FK-resolved API data so query params contain IDs, not names.
@@ -1018,12 +1023,13 @@ class PlatformService(BaseAPIClient):
         # Resolve the resource ID to use for a direct GET lookup.
         # Priority: explicit id field -> numeric name field (caller passed an int PK).
         resolved_id = None
-        if hasattr(ansible_data, "id") and ansible_data.id:
-            resolved_id = ansible_data.id
-        elif unique_value is not None and str(unique_value).strip().isdigit():
-            # Caller passed an integer as the lookup field (e.g. name=1001),
-            # meaning "look up by primary key".  Use GET /resource/{id}/ directly.
-            resolved_id = int(str(unique_value).strip())
+        if not context.find_by_name:
+            if hasattr(ansible_data, "id") and ansible_data.id:
+                resolved_id = ansible_data.id
+            elif unique_value is not None and str(unique_value).strip().isdigit():
+                # Caller passed an integer as the lookup field (e.g. name=1001),
+                # meaning "look up by primary key".  Use GET /resource/{id}/ directly.
+                resolved_id = int(str(unique_value).strip())
 
         if resolved_id:
             if not get_op:

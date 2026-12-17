@@ -72,81 +72,85 @@ EXAMPLES = """
 """
 
 RETURN = """
+feature_flag:
+  description:
+    - The feature flag's values and read-only metadata from Gateway.
+    - Flat top-level aliases for C(id), C(name), and C(value) on successful updates
+      are deprecated in collection version 2026.12 and will be removed in the
+      next major collection series. Use C(result.feature_flag) to read these values.
+  returned: when a feature flag is found or updated
+  type: dict
+  contains:
+    id:
+      description: The unique ID of the feature flag.
+      type: int
+      sample: 1
+    name:
+      description: The name of the feature flag.
+      type: str
+      sample: FEATURE_EXAMPLE_ENABLED
+    value:
+      description: The configured value of the feature flag.
+      type: str
+      sample: 'True'
+    ui_name:
+      description: The display name for the feature flag.
+      type: str
+      sample: Example Feature
+    condition:
+      description: The condition type for evaluating the flag.
+      type: str
+      sample: boolean
+    required:
+      description: Whether this flag is required.
+      type: bool
+      sample: false
+    support_level:
+      description: The support level of the feature flag.
+      type: str
+      sample: DEVELOPER_PREVIEW
+    visibility:
+      description: Whether the flag is visible in the UI.
+      type: bool
+      sample: true
+    toggle_type:
+      description: Whether the flag can be toggled at runtime or only at install time.
+      type: str
+      sample: run-time
+    description:
+      description: Detailed description of the feature flag.
+      type: str
+      sample: Enables example functionality
+    support_url:
+      description: URL for documentation about this feature.
+      type: str
+      sample: https://docs.example.com/feature
+    labels:
+      description: List of labels associated with the feature flag.
+      type: list
+      elements: str
+      sample: ["experimental", "ui"]
+    state:
+      description: The flag's computed state reported by Gateway.
+      returned: when supplied by Gateway
+      type: bool
+      sample: true
+
 id:
   description: The unique ID of the feature flag.
-  returned: always
+  returned: on successful updates
   type: int
   sample: 1
 
 name:
   description: The name of the feature flag.
-  returned: always
+  returned: on successful updates
   type: str
   sample: FEATURE_EXAMPLE_ENABLED
 
-ui_name:
-  description: The display name for the feature flag.
-  returned: always
-  type: str
-  sample: Example Feature
-
-condition:
-  description: The condition type for evaluating the flag.
-  returned: always
-  type: str
-  sample: boolean
-
 value:
-  description: The current value of the feature flag.
-  returned: always
+  description: The configured value of the feature flag.
+  returned: on successful updates
   type: str
-  sample: True
-
-required:
-  description: Whether this flag is required.
-  returned: always
-  type: bool
-  sample: false
-
-support_level:
-  description: The support level of the feature flag.
-  returned: always
-  type: str
-  sample: DEVELOPER_PREVIEW
-
-visibility:
-  description: Whether the flag is visible in the UI.
-  returned: always
-  type: bool
-  sample: true
-
-toggle_type:
-  description: Whether the flag can be toggled at runtime or only install-time.
-  returned: always
-  type: str
-  sample: run-time
-
-description:
-  description: Detailed description of the feature flag.
-  returned: always
-  type: str
-  sample: Enables example functionality
-
-support_url:
-  description: URL for documentation about this feature.
-  returned: always
-  type: str
-  sample: https://docs.example.com/feature
-
-labels:
-  description: List of labels associated with the feature flag.
-  returned: always
-  type: list
-  sample: ["experimental", "ui"]
-
-state:
-  description: The current state of the feature flag (computed).
-  returned: always
-  type: bool
-  sample: true
+  sample: 'True'
 """
