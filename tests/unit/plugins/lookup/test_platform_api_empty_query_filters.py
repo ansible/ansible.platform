@@ -3,9 +3,9 @@
 
 """Regression tests for empty platform_api query filters."""
 
-import pytest
 from unittest.mock import MagicMock
 
+import pytest
 from ansible_collections.ansible.platform.plugins.plugin_utils.platform.direct_client import DirectHTTPClient
 
 
