@@ -87,7 +87,21 @@
       ansible.builtin.assert:
         that:
           - recreate_app1 is not changed
-          - recreate_app1.id == app1.id
+          - recreate_app1.application.id == app1.application.id
+
+    - name: Check Application 1 with empty URI lists
+      ansible.platform.application:
+        name: "{{ name_prefix }}-app1"
+        organization: "{{ org1.id }}"
+        redirect_uris: []
+        post_logout_redirect_uris: []
+      check_mode: true
+      register: app1_uris_check
+
+    - name: Assert that the empty URI lists are unchanged
+      ansible.builtin.assert:
+        that:
+          - app1_uris_check is not changed
 
     - name: Create Application 2
       ansible.platform.application:
@@ -96,15 +110,31 @@
         authorization_grant_type: authorization-code
         client_type: confidential
         description: Another application
-        redirect_uris:
+        redirect_uris: &app2_redirect_uris
           - "https://tower.com/api/v2/"
           - "https://tower.com/api/v2/teams"
+        post_logout_redirect_uris: &app2_post_logout_redirect_uris
+          - "https://tower.com/logout/"
       register: app2
 
     - name: Assert that we created application 2
       ansible.builtin.assert:
         that:
           - app2 is changed
+
+    - name: Check Application 2 with the same URI lists
+      ansible.platform.application:
+        name: "{{ name_prefix }}-app2"
+        organization: "{{ org1.id }}"
+        redirect_uris: *app2_redirect_uris
+        post_logout_redirect_uris: *app2_post_logout_redirect_uris
+      check_mode: true
+      register: app2_uris_check
+
+    - name: Assert that the URI lists are unchanged
+      ansible.builtin.assert:
+        that:
+          - app2_uris_check is not changed
 
     - name: Create Application 3
       ansible.platform.application:
@@ -134,6 +164,19 @@
       ansible.builtin.assert:
         that:
           - app4 is changed
+
+    - name: Check Application 4 with the same organization and user by name
+      ansible.platform.application:
+        name: "{{ name_prefix }}-app4"
+        organization: "{{ org1.name }}"
+        user: "{{ user1.username }}"
+      check_mode: true
+      register: app4_check
+
+    - name: Assert that the named references are unchanged
+      ansible.builtin.assert:
+        that:
+          - app4_check is not changed
 
     - name: Create Application 5
       ansible.platform.application:
