@@ -18,6 +18,18 @@ from typing import Any, Dict, List, Optional, Union
 from ....platform.base_transform import BaseTransformMixin
 from ....platform.types import EndpointOperation, TransformContext
 
+FEATURE_FLAG_METADATA_FIELDS = (
+    "ui_name",
+    "condition",
+    "required",
+    "support_level",
+    "visibility",
+    "toggle_type",
+    "description",
+    "support_url",
+    "labels",
+)
+
 
 @dataclass
 class APIFeatureFlag_v1(BaseTransformMixin):
@@ -40,6 +52,9 @@ class APIFeatureFlag_v1(BaseTransformMixin):
 
 class FeatureFlagTransformMixin_v1(BaseTransformMixin):
     """Transform mixin for FeatureFlag API v1."""
+
+    # Gateway's PATCH response can contain only the updated value.
+    required_update_response_fields = frozenset({"id", "name", "value", "state", *FEATURE_FLAG_METADATA_FIELDS})
 
     @classmethod
     def from_ansible_data(
@@ -117,4 +132,5 @@ class FeatureFlagTransformMixin_v1(BaseTransformMixin):
             description=api_data.get("description"),
             support_url=api_data.get("support_url"),
             labels=api_data.get("labels"),
+            flag_state=api_data.get("state"),
         )

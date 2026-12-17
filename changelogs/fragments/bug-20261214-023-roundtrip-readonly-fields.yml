@@ -1,0 +1,2 @@
+bugfixes:
+  - Ignore read-only result fields such as ``id`` during input validation so documented registered-result round trips work unchanged (BUG-20261214-023).

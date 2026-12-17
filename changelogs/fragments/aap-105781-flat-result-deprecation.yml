@@ -1,0 +1,10 @@
+---
+deprecated_features:
+  - >-
+    Flat top-level resource fields retained from earlier module behavior
+    are deprecated in 2026.12. Use the corresponding nested resource field,
+    such as ``result.user.username``, or ``result.ansible_facts.aap_token`` for
+    token creation. These compatibility aliases will be removed in the next
+    major collection series. This applies to duplicated resource fields.
+    Flat-only outputs and operation metadata have their own result contracts.
+...

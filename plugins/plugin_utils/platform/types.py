@@ -102,6 +102,7 @@ class TransformContext:
         force_update: When True, skip idempotency short-circuiting for an intentional update such as
             resetting a write-only secret that the API represents with an encrypted placeholder.
         check_mode: Predict a supported singleton mutation without sending writes.
+        find_by_name: Treat the resource lookup value as a literal name, including numeric names.
         current_api_data: Raw API resource currently being transformed, used by idempotency checks
             that need server-side foreign-key IDs after public fields are converted to names.
     """
@@ -117,6 +118,7 @@ class TransformContext:
     force_update: bool = False
     current_api_data: Optional[Dict[str, Any]] = None
     check_mode: bool = False
+    find_by_name: bool = False
 
 
 def should_omit_empty_update_string(field: str, value: Any, clearable_string_fields: Optional[AbstractSet[str]]) -> bool:
