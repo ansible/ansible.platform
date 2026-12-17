@@ -18,8 +18,7 @@ description:
     - Create or destroy automation platform gateway tokens.
     - In addition, the module sets an Ansible fact which can be passed into other
       aap modules as the parameter aap_token. See examples for usage.
-    - Because of the sensitive nature of tokens, the created token value is only available once
-      through the Ansible fact. (See RETURN for details)
+    - Gateway returns the token value only on creation. Read it from the C(aap_token) Ansible fact.
     - Due to the nature of tokens in automation platform gateway this module is not idempotent. A second will
       with the same parameters will create a new token.
     - If you are creating a temporary token for use with modules you should delete the token
@@ -123,13 +122,21 @@ EXAMPLES = """
 RETURN = """
 aap_token:
   type: dict
-  description: An Ansible Fact variable representing a token object which can be used for auth in subsequent modules. See examples for usage.
+  description:
+    - Ansible fact containing the new token and its metadata. Use C(result.ansible_facts.aap_token) in registered results.
+    - The flat create fields, including C(token), C(id), C(description), and C(scope), are deprecated in collection
+      version 2026.12 and will be removed in the next major collection series.
   contains:
     token:
       description: The token that was generated. This token can never be accessed again, make sure this value is noted before it is lost.
       type: str
     id:
       description: The numeric ID of the token created
-      type: str
+      type: int
   returned: on successful create
+
+token:
+  description: The generated token string. Deprecated in 2026.12. Use C(result.ansible_facts.aap_token.token).
+  type: str
+  returned: on successful token creation
 """

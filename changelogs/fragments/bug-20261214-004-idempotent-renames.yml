@@ -1,0 +1,2 @@
+bugfixes:
+  - Check the ``new_name`` target during present-state reconciliation so rerunning a completed rename does not create a duplicate under the old name (BUG-20261214-004).

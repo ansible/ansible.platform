@@ -121,6 +121,7 @@ class TestRulebookActivationAction(unittest.TestCase):
 
         self.assertFalse(result.get("failed", False))
         self.assertTrue(result["changed"])
+        self.assertEqual(result["id"], 42)
         manager.direct_request.assert_called_once()
         self.assertIn("enable", manager.direct_request.call_args.args[1])
 
@@ -235,6 +236,7 @@ class TestRulebookActivationAction(unittest.TestCase):
 
         self.assertFalse(result.get("failed", False))
         self.assertTrue(result["changed"])
+        self.assertNotIn("id", result)
         # Should call direct_request with POST to enable endpoint
         manager.direct_request.assert_called_once()
         call_args = manager.direct_request.call_args
@@ -312,6 +314,7 @@ class TestRulebookActivationAction(unittest.TestCase):
 
         self.assertFalse(result.get("failed", False))
         self.assertFalse(result["changed"])
+        self.assertNotIn("id", result)
         manager.direct_request.assert_not_called()
 
     def test_disable_enabled_activation(self):
@@ -322,6 +325,7 @@ class TestRulebookActivationAction(unittest.TestCase):
 
         self.assertFalse(result.get("failed", False))
         self.assertTrue(result["changed"])
+        self.assertNotIn("id", result)
         # Should call direct_request with POST to disable endpoint
         manager.direct_request.assert_called_once()
         call_args = manager.direct_request.call_args
@@ -336,6 +340,7 @@ class TestRulebookActivationAction(unittest.TestCase):
 
         self.assertFalse(result.get("failed", False))
         self.assertFalse(result["changed"])
+        self.assertNotIn("id", result)
         manager.direct_request.assert_not_called()
 
     def test_check_mode_absent_existing(self):
