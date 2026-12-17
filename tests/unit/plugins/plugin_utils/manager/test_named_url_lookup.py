@@ -6,6 +6,7 @@ import json
 import unittest
 from multiprocessing import get_context
 from multiprocessing.managers import BaseManager
+from threading import Lock
 from unittest.mock import MagicMock
 from urllib.parse import parse_qs, urlparse
 
@@ -15,6 +16,8 @@ from ansible_collections.ansible.platform.plugins.plugin_utils.manager.platform_
 from ansible_collections.ansible.platform.plugins.plugin_utils.manager.rpc_client import ManagerRPCClient
 from ansible_collections.ansible.platform.plugins.plugin_utils.platform.direct_client import DirectHTTPClient
 from ansible_collections.ansible.platform.plugins.plugin_utils.platform.exceptions import APIError, ResourceNotFoundError, ValidationError
+from ansible_collections.ansible.platform.plugins.plugin_utils.platform.loader import DynamicClassLoader
+from ansible_collections.ansible.platform.plugins.plugin_utils.platform.registry import APIVersionRegistry
 
 __metaclass__ = type
 
@@ -146,6 +149,24 @@ class TestResourceLookup(unittest.TestCase):
             with self.subTest(client=type(client).__name__):
                 self.assertEqual(_lookup(client, value="123", numeric_is_id=False), 71)
                 self.assertEqual(_request_filters(client, _request_calls(client)[0]), {"name": ["123"]})
+
+    def test_find_by_name_keeps_a_numeric_rename_target_in_scope(self):
+        for client in (_service(), _direct_client()):
+            client.registry = APIVersionRegistry()
+            client.loader = DynamicClassLoader(client.registry)
+            client.lookup_organization_names = MagicMock(return_value=["Scoped org"])
+            if isinstance(client, DirectHTTPClient):
+                client._lock = Lock()
+                client._http_request_count = 0
+            _set_responses(client, _response(body={"count": 1, "results": [{"id": 92, "name": "42", "organization": 7}]}))
+
+            with self.subTest(client=type(client).__name__):
+                result = client.execute("find", "inventory", {"name": "42", "organization": "7", "_platform_find_by_name": True})
+
+                self.assertEqual((result["id"], result["name"]), (92, "42"))
+                request_url = urlparse(client._make_request.call_args.args[1])
+                self.assertEqual(request_url.path, "/api/controller/v2/inventories/")
+                self.assertEqual(parse_qs(request_url.query), {"name": ["42"], "organization": ["7"]})
 
     def test_inventory_organization_named_with_unicode_digit_resolves_for_both_clients(self):
         for client in (_service(), _direct_client()):
