@@ -77,7 +77,10 @@ EXAMPLES = """
 
 RETURN = """
 id:
-    description: The ID of the CA Certificate
+    description: >-
+      The ID of the CA Certificate. This flat top-level alias is deprecated in
+      collection version 2026.12; use C(ca_certificate.id). It will be removed
+      in the next major collection series.
     returned: success
     type: str
     sample: "42"

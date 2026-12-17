@@ -214,6 +214,10 @@ user:
     The one exception to "argspec-only" is C(id): it is not an input argspec
     field but is included because it is the stable numeric identifier needed
     by subsequent tasks (e.g. C(ansible.platform.role_user_assignment)).
+
+    Flat top-level aliases for this resource are deprecated in collection
+    version 2026.12. Use the nested resource fields instead. Flat aliases
+    will be removed in the next major collection series.
   returned: when the user exists after the task (state != absent)
   type: dict
   contains:
