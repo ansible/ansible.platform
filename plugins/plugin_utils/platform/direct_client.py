@@ -1230,6 +1230,8 @@ class DirectHTTPClient(BaseAPIClient):
                 response_data = {}
         logger.info("DirectHTTPClient: Received list response for %s", mixin_class.__name__)
         response_data = mixin_class.filter_find_results(response_data, find_api_data, lookup_field, lookup_value)
+        if context.service == "controller":
+            mixin_class.ensure_unique_find_result(response_data, lookup_field, lookup_value)
         api_data = mixin_class.select_find_result(response_data, lookup_field, lookup_value)
         # Some list endpoints omit fields needed for idempotency comparisons.
         # Match PlatformService by fetching the detail representation when

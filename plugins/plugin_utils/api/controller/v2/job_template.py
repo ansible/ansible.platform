@@ -87,6 +87,7 @@ class APIJobTemplate_v2(BaseTransformMixin):
     """API v2 representation of a controller job template."""
 
     name: Optional[str] = None
+    organization: Optional[int] = None
     description: Optional[str] = None
     job_type: Optional[str] = None
     inventory: Optional[int] = None
@@ -202,6 +203,7 @@ class JobTemplateTransformMixin_v2(BaseTransformMixin):
             )
             if organization_id is None:
                 raise ValueError("Could not resolve organization %r to an ID" % organization)
+            api_data["organization"] = organization_id
         organization_scope = {"organization": organization_id} if organization_id is not None else None
         lookup_kwargs: Dict[str, Any] = {"service": service}
         if organization_scope:
@@ -292,6 +294,14 @@ class JobTemplateTransformMixin_v2(BaseTransformMixin):
     @classmethod
     def get_lookup_field(cls) -> str:
         return "name"
+
+    @classmethod
+    def get_find_list_query_params(cls, api_data: APIJobTemplate_v2) -> Dict[str, Any]:
+        """Scope name lookups to the requested Controller organization."""
+        organization_id = api_data.organization
+        if organization_id is None:
+            return {}
+        return {"organization": int(str(organization_id).strip())}
 
     @classmethod
     def from_api(
