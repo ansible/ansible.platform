@@ -14,7 +14,9 @@ from ansible_collections.ansible.platform.plugins.action.base_action import Base
 def _trust_template_if_supported(value):
     """Mark test templates trusted on ansible-core versions that require it."""
     trust_as_template = getattr(ansible_template, "trust_as_template", None)
-    return trust_as_template(value) if trust_as_template else value
+    if trust_as_template is not None:
+        return trust_as_template(value)
+    return value
 
 
 def test_gateway_variables_from_inventory_are_templated():
