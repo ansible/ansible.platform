@@ -626,6 +626,21 @@ class BaseResourceActionPlugin(ActionBase):
         """
         return manager.execute(operation="find", module_name=self.MODULE_NAME, ansible_data=resource_data)
 
+    def _rename_lookup_data(self, resource_data: dict, new_name: str) -> dict:
+        """Use the literal rename target as the lookup value within the current scope.
+
+        Args:
+            resource_data: Validated resource fields and lookup scope.
+            new_name: Requested name of the rename target.
+
+        Returns:
+            dict: Data for finding the target by name.
+        """
+        lookup_data = {**resource_data, self.LOOKUP_FIELD: new_name, "_platform_find_by_name": True}
+        lookup_data.pop("new_name", None)
+        lookup_data.pop("id", None)
+        return lookup_data
+
     def _build_ansible_data(self, resource: Any, validated_params: dict, operation: str) -> dict:
         """Build the ansible_data dict that is sent to manager.execute().
 
@@ -806,7 +821,10 @@ class BaseResourceActionPlugin(ActionBase):
         # present, even when its value is None. Normal resource payloads omit
         # None, so treat it as absent during validation; composite imports opt
         # into restoring explicitly supplied nulls after validation below.
-        validation_args = {key: value for key, value in self._task.args.items() if value is not None}
+        documented_fields = argspec.get("argument_spec", {})
+        validation_args = {
+            key: value for key, value in self._task.args.items() if value is not None and (key not in self._READ_ONLY_FIELDS or key in documented_fields)
+        }
         validated_input = self._validate_data(validation_args, argspec, "input")
         validated_params = dict(validated_input.validated_parameters)
         # Ansible retains supplied aliases alongside their canonical names.
@@ -1817,28 +1835,46 @@ class BaseResourceActionPlugin(ActionBase):
             text_reset_only = False
             # ---- present: idempotent create (find -> compare ->  update only if changed) -----
             if operation == "create" and state == "present":
+                find_result = None
                 try:
                     find_result = self._find_existing_resource(manager, resource_data)
-                    if find_result and find_result.get("id"):
-                        desired_update = {key: value for key, value in resource_data.items() if key not in omitted_defaults}
-                        if not self._should_update(desired_update, find_result):
-                            flat_fields, extra_flat = self._format_resource_output(find_result, argspec)
-                            compat_flat = self._flat_result_compat_fields({**find_result, **flat_fields, **extra_flat}, "unchanged")
-                            # Nothing changed — return current state without touching API
-                            result.update(
-                                {
-                                    **compat_flat,
-                                    "changed": False,
-                                    "failed": False,
-                                    self.MODULE_NAME: self._format_nested_resource_output(flat_fields, find_result),
-                                }
-                            )
-                            return result
-                        operation = "update"
-                        resource.id = find_result["id"]
                 except Exception as exc:
                     if not self._is_resource_not_found(exc):
                         raise
+
+                if not find_result or not find_result.get("id"):
+                    rename_target = validated_params.get("new_name")
+                    current_name = resource_data.get(self.LOOKUP_FIELD)
+                    if rename_target and str(rename_target) != str(current_name):
+                        alternate_data = self._rename_lookup_data(resource_data, rename_target)
+                        try:
+                            find_result = self._find_existing_resource(manager, alternate_data)
+                        except Exception as exc:
+                            if not self._is_resource_not_found(exc):
+                                raise
+                        if find_result and find_result.get("id"):
+                            lookup_val = find_result.get(self.LOOKUP_FIELD)
+                            if lookup_val != rename_target:
+                                raise AnsibleError(f"Could not verify the rename target {rename_target!r}")
+                            resource_data[self.LOOKUP_FIELD] = lookup_val
+
+                if find_result and find_result.get("id"):
+                    desired_update = {key: value for key, value in resource_data.items() if key not in omitted_defaults}
+                    if not self._should_update(desired_update, find_result):
+                        flat_fields, extra_flat = self._format_resource_output(find_result, argspec)
+                        compat_flat = self._flat_result_compat_fields({**find_result, **flat_fields, **extra_flat}, "unchanged")
+                        # Nothing changed — return current state without touching API
+                        result.update(
+                            {
+                                **compat_flat,
+                                "changed": False,
+                                "failed": False,
+                                self.MODULE_NAME: self._format_nested_resource_output(flat_fields, find_result),
+                            }
+                        )
+                        return result
+                    operation = "update"
+                    resource.id = find_result["id"]
 
             # ---- absent: find by lookup field to get id --------------------
             if operation == "delete" and not getattr(resource, "id", None):
@@ -1955,20 +1991,20 @@ class BaseResourceActionPlugin(ActionBase):
                         }
                     )
                 else:
+                    resource_id = getattr(resource, "id", None)
                     result.update(
                         {
                             "changed": True,
                             "failed": False,
                             self.MODULE_NAME: {
                                 self.LOOKUP_FIELD: lookup_val,
-                                "id": getattr(resource, "id", None),
+                                "id": resource_id,
                             },
                         }
                     )
                     service = _api_version_registry().get_service_for_module(self.MODULE_NAME)
                     # Only legacy present updates exposed a flat ID in check mode.
                     if state == "present" and operation == "update" and self.MODULE_NAME in self._FLAT_RESULT_CHECK_MODE_UPDATE_MODULES.get(service, ()):
-                        resource_id = getattr(resource, "id", None)
                         if resource_id is not None:
                             result["id"] = resource_id
                 return result
