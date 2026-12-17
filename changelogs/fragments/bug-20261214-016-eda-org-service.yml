@@ -1,0 +1,2 @@
+bugfixes:
+  - Fix ``decision_environment`` organization lookup to use the EDA API service (BUG-20261214-016).
