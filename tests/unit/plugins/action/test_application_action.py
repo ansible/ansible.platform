@@ -54,7 +54,7 @@ class TestApplicationActionOutput(unittest.TestCase):
                 manager.execute.assert_called_once_with(operation="find", module_name="application", ansible_data={"name": "example"})
 
 
-def _run_check_mode(manager, options):
+def _run_check_mode(manager, options, *, stored_fields=None):
     action = ActionModule.__new__(ActionModule)
     action._task = MagicMock(check_mode=True)
     action._display = MagicMock(verbosity=0)
@@ -66,11 +66,14 @@ def _run_check_mode(manager, options):
         "new_organization": None,
         "user": 7,
         "description": "Current description",
+        **(stored_fields or {}),
     }
+    argument_spec = {key: {"type": "str"} for key in ("name", "organization", "new_organization", "user", "description")}
+    argument_spec.update({field: {"type": "list", "elements": "str"} for field in ("redirect_uris", "post_logout_redirect_uris")})
     resource_data = {"name": "example", **options}
     prepared = {
         "result": {},
-        "argspec": {"argument_spec": {key: {"type": "str"} for key in ("name", "organization", "new_organization", "user", "description")}},
+        "argspec": {"argument_spec": argument_spec},
         "validated_params": {**resource_data, "state": "present"},
         "resource_data": resource_data,
         "write_only_data": {},
@@ -103,6 +106,33 @@ def test_check_mode_predicts_changes_to_existing_application(options, changed):
     manager.lookup_resource_id.side_effect = lambda *reference: references[reference]
 
     result = _run_check_mode(manager, options)
+
+    assert (result["failed"], result["changed"]) == (False, changed)
+    manager.execute.assert_called_once_with(operation="find", module_name="application", ansible_data={"name": "example", **options})
+
+
+@pytest.mark.parametrize("field", ["redirect_uris", "post_logout_redirect_uris"])
+@pytest.mark.parametrize(
+    ("desired", "stored", "changed"),
+    [
+        pytest.param(
+            ["https://one.example/?scope=read,write", "https://two.example/"],
+            "https://one.example/?scope=read,write https://two.example/",
+            False,
+            id="matching_list",
+        ),
+        pytest.param(["https://one.example/ https://two.example/"], "https://one.example/ https://two.example/", False, id="space_separated_input"),
+        pytest.param([], "", False, id="already_empty"),
+        pytest.param([], "https://one.example/", True, id="clear_existing_uris"),
+        pytest.param(["https://two.example/"], "https://one.example/", True, id="different_uri"),
+        pytest.param(["https://two.example/", "https://one.example/"], "https://one.example/ https://two.example/", True, id="different_order"),
+    ],
+)
+def test_check_mode_compares_application_uri_lists(field, desired, stored, changed):
+    manager = MagicMock()
+    options = {"organization": "1", field: desired}
+
+    result = _run_check_mode(manager, options, stored_fields={field: stored})
 
     assert (result["failed"], result["changed"]) == (False, changed)
     manager.execute.assert_called_once_with(operation="find", module_name="application", ansible_data={"name": "example", **options})

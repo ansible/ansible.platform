@@ -9,7 +9,7 @@ from typing import Any
 
 from ansible_collections.ansible.platform.plugins.action.base_action import BaseResourceActionPlugin
 from ansible_collections.ansible.platform.plugins.plugin_utils.ansible_models.application import AnsibleApplication
-from ansible_collections.ansible.platform.plugins.plugin_utils.api.gateway.v1.application import resolve_application_references
+from ansible_collections.ansible.platform.plugins.plugin_utils.api.gateway.v1.application import resolve_application_references, serialize_uri_list
 
 
 class ActionModule(BaseResourceActionPlugin):
@@ -40,7 +40,7 @@ class ActionModule(BaseResourceActionPlugin):
         return found
 
     def _should_update(self, desired_data: dict, current_data: dict) -> bool:
-        """Compare the desired application using the IDs Gateway stores.
+        """Compare the desired application using Gateway's stored field formats.
 
         Args:
             desired_data: Validated application fields supplied by the task.
@@ -53,4 +53,6 @@ class ActionModule(BaseResourceActionPlugin):
         new_organization = comparable.pop("new_organization", None)
         organization = new_organization if new_organization is not None else comparable.get("organization")
         comparable.update(resolve_application_references(organization, comparable.get("user"), self._client))
+        for field in self._SPACE_SEPARATED_LIST_FIELDS & comparable.keys():
+            comparable[field] = serialize_uri_list(comparable[field])
         return super()._should_update(comparable, current_data)

@@ -42,7 +42,8 @@ class APIApplication_v1(BaseTransformMixin):
     client_id: Optional[str] = None
 
 
-def _join_uri_list(value: Union[str, List[str], None]) -> Optional[str]:
+def serialize_uri_list(value: Union[str, List[str], None]) -> Optional[str]:
+    """Serialize an application URI list as Gateway's space-separated string."""
     if value is None:
         return None
     if isinstance(value, list):
@@ -128,11 +129,11 @@ class ApplicationTransformMixin_v1(BaseTransformMixin):
 
         redirect_uris = getattr(ansible_instance, "redirect_uris", None)
         if redirect_uris is not None:
-            api_data["redirect_uris"] = _join_uri_list(redirect_uris)
+            api_data["redirect_uris"] = serialize_uri_list(redirect_uris)
 
         post_logout_redirect_uris = getattr(ansible_instance, "post_logout_redirect_uris", None)
         if post_logout_redirect_uris is not None:
-            api_data["post_logout_redirect_uris"] = _join_uri_list(post_logout_redirect_uris)
+            api_data["post_logout_redirect_uris"] = serialize_uri_list(post_logout_redirect_uris)
 
         # Include read-only fields on updates if they are present in the dataclass.
         for ro in ("id", "created", "modified", "url"):
@@ -225,11 +226,8 @@ class ApplicationTransformMixin_v1(BaseTransformMixin):
     ):
         from ....ansible_models.application import AnsibleApplication
 
-        # Redirect URI fields are stored as space-separated strings by the API.
-        # We keep them as strings here so _update_resource()'s fallback merge
-        # can safely copy them back onto APIApplication_v1 without bypassing
-        # _join_uri_list().  The string->list conversion for user-facing output
-        # is done in the action plugin via _LIST_FIELDS (output layer only).
+        # Keep URIs in Gateway's space-separated format for change detection.
+        # The action plugin splits them when formatting module results.
         return AnsibleApplication(
             name=api_data.get("name", ""),
             organization=api_data.get("organization"),
