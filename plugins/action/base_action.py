@@ -26,6 +26,7 @@ from collections import ChainMap
 from dataclasses import asdict, fields
 from pathlib import Path
 from typing import Any, Dict, NamedTuple, Optional, Tuple, Union
+from urllib.parse import urlsplit
 
 import yaml
 from ansible.errors import AnsibleError
@@ -61,11 +62,10 @@ from ansible_collections.ansible.platform.plugins.plugin_utils.platform.types im
 # ---------------------------------------------------------------------------
 display = Display()
 
+_GATEWAY_HOST_VAR_NAMES = ("aap_hostname", "gateway_hostname", "gateway_url")
 _GATEWAY_CONNECTION_VAR_NAMES = frozenset(
     {
-        "aap_hostname",
-        "gateway_hostname",
-        "gateway_url",
+        *_GATEWAY_HOST_VAR_NAMES,
         "aap_username",
         "gateway_username",
         "aap_password",
@@ -89,6 +89,15 @@ _GATEWAY_CONNECTION_VAR_NAMES = frozenset(
         "platform_connection_mode",
     }
 )
+
+
+def _gateway_url_identity(url: str) -> tuple[str, Optional[str], Optional[int], str, str, str]:
+    """Normalize the Gateway endpoint for comparison with a connection URL."""
+    parsed = urlsplit(url)
+    port = parsed.port
+    if port is None:
+        port = {"http": 80, "https": 443}.get(parsed.scheme)
+    return parsed.scheme, parsed.hostname, port, parsed.path.rstrip("/"), parsed.query, parsed.fragment
 
 
 class ValidatedActionInput(NamedTuple):
@@ -732,8 +741,9 @@ class BaseResourceActionPlugin(ActionBase):
             for key in _GATEWAY_CONNECTION_VAR_NAMES.intersection(effective):
                 try:
                     effective[key] = self._templar.template(effective[key])
-                except Exception as error:
-                    self._display.warning(f"Could not template connection variable {key}: {error}")
+                except Exception:
+                    if not self._task.no_log:
+                        self._display.warning(f"Could not template connection variable {key}")
         finally:
             if template_vars is not None:
                 self._templar.available_variables = original_available_variables
@@ -793,7 +803,22 @@ class BaseResourceActionPlugin(ActionBase):
             self._display.vvvv(f"Forwarding {len(task_env)} task-level env var(s) to manager: {list(task_env.keys())}")
 
         templated_task_vars = self._template_gateway_task_vars(effective_task_vars, template_vars=delegated_gateway_vars)
-        gateway_config = extract_gateway_config(task_args=self._task.args, host_vars=templated_task_vars, environment=ChainMap(task_env, os.environ))
+        connection_vars = task_vars if delegated_gateway_vars is None else delegated_gateway_vars
+        ansible_host = self._play_context.remote_addr or connection_vars.get("ansible_host")
+        generic_http_url = (
+            self._connection.transport == "ansible.platform.http"
+            and isinstance(ansible_host, str)
+            and not any(self._task.args.get(key) or templated_task_vars.get(key) for key in _GATEWAY_HOST_VAR_NAMES)
+            and urlsplit(ansible_host).scheme in {"http", "https"}
+        )
+        gateway_config = extract_gateway_config(
+            task_args=self._task.args,
+            host_vars=templated_task_vars,
+            required=not generic_http_url,
+            environment=ChainMap(task_env, os.environ),
+        )
+        if generic_http_url and _gateway_url_identity(ansible_host) != _gateway_url_identity(gateway_config.base_url):
+            raise AnsibleError("Set aap_hostname to select the Gateway for ansible.platform.http. An ansible_host URL does not set the Gateway.")
 
         # DISPATCHER: Delegate to connection plugin's get_client() when available;
         # otherwise support connection: local by spawning an ephemeral manager.

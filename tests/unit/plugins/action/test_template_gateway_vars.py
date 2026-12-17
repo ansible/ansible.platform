@@ -3,8 +3,9 @@
 
 """Regression coverage for templated connection variables."""
 
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, call
 
+import pytest
 from ansible import template as ansible_template
 from ansible.parsing.dataloader import DataLoader
 from ansible.template import Templar
@@ -63,16 +64,18 @@ def test_generic_ansible_vars_are_not_templated():
     action._templar.template.assert_not_called()
 
 
-def test_template_failure_emits_warning():
+@pytest.mark.parametrize("no_log", [False, True])
+def test_template_failure_warning_omits_details_and_respects_no_log(no_log):
     action = BaseResourceActionPlugin.__new__(BaseResourceActionPlugin)
+    action._task = MagicMock(no_log=no_log)
     action._templar = MagicMock()
     action._display = MagicMock()
-    action._templar.template.side_effect = Exception("undefined variable")
+    action._templar.template.side_effect = Exception("could not find synthetic credential")
 
-    result = action._template_gateway_task_vars({"aap_hostname": "{{ broken }}"})
+    result = action._template_gateway_task_vars({"aap_password": "{{ broken }}"})
 
-    assert result["aap_hostname"] == "{{ broken }}"
-    action._display.warning.assert_called_once()
+    assert result["aap_password"] == "{{ broken }}"
+    assert action._display.warning.call_args_list == ([] if no_log else [call("Could not template connection variable aap_password")])
 
 
 def test_delegated_gateway_template_uses_and_restores_delegated_variables():

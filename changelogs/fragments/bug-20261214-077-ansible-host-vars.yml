@@ -1,2 +1,5 @@
 bugfixes:
-  - Ensure generic ``ansible_host``, ``ansible_user``, and ``ansible_password`` inventory variables are not mistakenly used as Platform connection settings (BUG-20261214-077).
+  - >-
+    Ansible Platform HTTP tasks now report a configuration error when an
+    ``ansible_host`` URL would silently fall back to a different Gateway.
+    Set ``aap_hostname`` to select the intended Gateway (BUG-20261214-077).

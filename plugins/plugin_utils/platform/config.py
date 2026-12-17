@@ -325,34 +325,27 @@ def extract_gateway_config(
         or _env_first(environment, "password")
     )
 
-    # A complete username/password pair from task or inventory suppresses all
-    # token fallbacks below. Environment credentials alone do not suppress an
-    # intentional string inventory token, but any fully resolved credential
-    # pair suppresses token-module facts and environment token fallbacks.
+    # A complete username/password pair from task or inventory suppresses
+    # fallback tokens. A resolved pair also suppresses injected token facts.
     has_explicit_credentials = bool(
         (task_args.get("aap_username") or task_args.get("gateway_username") or host_vars.get("aap_username") or host_vars.get("gateway_username"))
         and (task_args.get("aap_password") or task_args.get("gateway_password") or host_vars.get("aap_password") or host_vars.get("gateway_password"))
     )
 
-    # The token module stores its result as a dict ({"token": ..., "id": ...})
-    # in the aap_token fact.  When environment credentials supply a complete
-    # pair, that fact must not override them — but an intentional inventory
-    # token (a plain string) is left alone.
-    _aap_token_candidate = host_vars.get("aap_token")
-    _is_token_module_fact = isinstance(_aap_token_candidate, dict)
-    _has_resolved_credentials = bool(gateway_username and gateway_password)
+    # Ansible injects facts at the top level and also keeps them in ansible_facts.
+    # Compare against the fact because inventory tokens can also be dictionaries.
+    aap_token_candidate = host_vars.get("aap_token")
+    facts = host_vars.get("ansible_facts")
+    token_fact = facts.get("aap_token") if isinstance(facts, Mapping) else None
+    is_token_module_fact = isinstance(token_fact, Mapping) and aap_token_candidate == token_fact
+    has_resolved_credentials = bool(gateway_username and gateway_password)
 
     gateway_token_raw = (
         task_args.get("aap_token")
         or task_args.get("gateway_token")
         or host_vars.get("gateway_token")
-        or
-        # Only fall back to aap_token when no explicit credentials exist.
-        # Token-module facts (dicts) are also suppressed when environment
-        # credentials provide a complete pair.
-        (_aap_token_candidate if not has_explicit_credentials and not (_is_token_module_fact and _has_resolved_credentials) else None)
-        # A resolved credential pair must not be replaced by an environment token.
-        or (_env_first(environment, "token") if not has_explicit_credentials and not _has_resolved_credentials else None)
+        or (aap_token_candidate if not has_explicit_credentials and not (is_token_module_fact and has_resolved_credentials) else None)
+        or (_env_first(environment, "token") if not has_explicit_credentials else None)
     )
     # The token module sets aap_token as a dict ({"token": "...", "id": ...}).
     # Extract the actual token string if we got a dict.
