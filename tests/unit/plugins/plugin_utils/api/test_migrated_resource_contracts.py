@@ -496,7 +496,14 @@ class TestMigratedFindRequestContracts(unittest.TestCase):
                     self.assertEqual(request.args[0].upper(), "GET")
                     query = FIND_QUERY_PARAMETERS[module_name]
                     expected_url = BASE_URL + endpoint
-                    persistent_query = client_mode == "persistent" and module_name in {"eda_credential_input_source", "eda_project"}
+                    persistent_query = client_mode == "persistent" and module_name in {
+                        "eda_credential",
+                        "eda_credential_input_source",
+                        "eda_credential_type",
+                        "eda_project",
+                        "rulebook_activation",
+                        "rulebook_activation_copy",
+                    }
                     if not persistent_query:
                         expected_url += "?" + urlencode(query)
                     self.assertEqual(request.args[1], expected_url)

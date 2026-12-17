@@ -316,7 +316,8 @@ class BaseAPIClient(ABC):
 
         lookup_value, extra_query_params = self._normalize_resource_lookup(endpoint, lookup_field, lookup_value, service, extra_query_params)
         cache_key = self._resource_lookup_cache_key(service, endpoint, lookup_field, str(lookup_value), extra_query_params)
-        if not require_unique and cache_key in self.cache:
+        eda_name_lookup = service == "eda" and lookup_field == "name"
+        if not require_unique and not eda_name_lookup and cache_key in self.cache:
             return self.cache[cache_key]
 
         service_version = self.get_api_version(service)
@@ -325,8 +326,15 @@ class BaseAPIClient(ABC):
         query = {lookup_field: lookup_value}
         if extra_query_params:
             query.update(extra_query_params)
-        response_data = self.search_api(api_path, query_params=query, service=service)
+        if eda_name_lookup:
+            response_data = self.search_api(api_path, query_params=query, return_all=True, max_objects=100000, service=service)
+        else:
+            response_data = self.search_api(api_path, query_params=query, service=service)
         results = response_data.get("results", [])
+        if eda_name_lookup:
+            normalize = str.casefold if endpoint.strip("/") == "activations" else str
+            expected_name = normalize(str(lookup_value))
+            results = [item for item in results if item.get(lookup_field) is not None and normalize(str(item[lookup_field])) == expected_name]
         if not results:
             raise ResourceNotFoundError(
                 "Resource '%s' with %s=%s not found" % (endpoint, lookup_field, lookup_value),
@@ -335,11 +343,14 @@ class BaseAPIClient(ABC):
                 lookup_value=lookup_value,
                 service=service,
             )
-        if require_unique and (len(results) > 1 or response_data.get("count", len(results)) > 1 or response_data.get("next")):
+        is_ambiguous = len(results) > 1
+        if not eda_name_lookup:
+            is_ambiguous = is_ambiguous or response_data.get("count", len(results)) > 1 or response_data.get("next")
+        if require_unique and is_ambiguous:
             raise ValueError("Resource '%s' with %s=%s matched multiple resources; provide additional filters" % (endpoint, lookup_field, lookup_value))
 
         resource_id = results[0].get("id")
-        if resource_id is not None and not require_unique:
+        if resource_id is not None and not require_unique and not eda_name_lookup:
             self.cache[cache_key] = resource_id
         return resource_id
 

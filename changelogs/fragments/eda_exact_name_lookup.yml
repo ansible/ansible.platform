@@ -1,0 +1,6 @@
+---
+bugfixes:
+  - >-
+    EDA credential, credential type, and rulebook activation lookups now select exact names from partial name-filter results,
+    preventing updates, copies, or deletions from targeting a similarly named resource.
+...
