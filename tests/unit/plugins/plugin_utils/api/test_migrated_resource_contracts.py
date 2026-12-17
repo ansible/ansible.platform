@@ -19,6 +19,7 @@ from urllib.parse import parse_qs, urlencode, urlsplit
 import pytest
 from ansible.plugins.action import ActionBase
 from ansible_collections.ansible.platform.plugins.action.job_template import ActionModule as JobTemplateAction
+from ansible_collections.ansible.platform.plugins.action.rulebook_activation_copy import ActionModule as RulebookActivationCopyAction
 from ansible_collections.ansible.platform.plugins.plugin_utils.manager.platform_manager import PlatformService
 from ansible_collections.ansible.platform.plugins.plugin_utils.manager.rpc_client import ManagerRPCClient
 from ansible_collections.ansible.platform.plugins.plugin_utils.platform.direct_client import DirectHTTPClient
@@ -1059,6 +1060,31 @@ class TestCustomMigrationAPIContracts(unittest.TestCase):
                             body = json.loads(body)
                         self.assertEqual(body, payload)
                     self.assertEqual(result, response_body)
+
+    def test_activation_copy_posts_to_the_exact_source_id(self):
+        for client_mode in ("direct", "persistent"):
+            with self.subTest(client=client_mode):
+                client = _client(client_mode)
+                manager = client
+                if client_mode == "persistent":
+                    manager = ManagerRPCClient.__new__(ManagerRPCClient)
+                    manager.service_proxy = client
+
+                first_page = {"count": 2, "results": [{"id": 41, "name": "pre-deploy"}], "next": "/api/eda/v1/activations/?name=deploy&page=2"}
+                second_page = {"count": 2, "results": [{"id": 42, "name": "Deploy"}], "next": None}
+                copied_activation = {"id": 43, "name": "Contract Copy"}
+                client._make_request.side_effect = [_response(body, direct=client_mode == "direct") for body in (first_page, second_page, copied_activation)]
+                action = RulebookActivationCopyAction.__new__(RulebookActivationCopyAction)
+                action._task = MagicMock(args={"name": "Contract Copy", "copy_from": "deploy"}, check_mode=False)
+                action._display = MagicMock(verbosity=0)
+
+                with patch.object(ActionBase, "run", return_value={}), patch.object(action, "_get_or_spawn_manager", return_value=(manager, None)):
+                    result = action.run(task_vars={})
+
+                requests = client._make_request.call_args_list
+                self.assertEqual(requests[-1].args[1], BASE_URL + "/api/eda/v1/activations/42/copy/")
+                self.assertEqual([request.args[0].upper() for request in requests], ["GET", "GET", "POST"])
+                self.assertEqual(result, {"changed": True, "failed": False, "id": 43, "rulebook_activation_copy": copied_activation})
 
     def test_controller_settings_singleton_uses_get_and_patch_contracts(self):
         current = {"SETTING_A": "old"}

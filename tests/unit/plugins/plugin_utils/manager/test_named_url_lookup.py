@@ -641,6 +641,20 @@ class TestResourceLookup(unittest.TestCase):
             with self.subTest(client=type(client).__name__), self.assertRaises(ResourceNotFoundError):
                 client.lookup_resource_id("activations", "name", "deploy", service="eda")
 
+    def test_eda_rulebook_lookup_ignores_case_within_the_requested_project(self):
+        for client in (_service(), _direct_client()):
+            _set_responses(
+                client,
+                _response(body={"count": 2, "results": [{"id": 71, "name": "pre-deploy.yml"}, {"id": 72, "name": "Deploy.yml"}]}),
+            )
+
+            with self.subTest(client=type(client).__name__):
+                result = client.lookup_resource_id("rulebooks", "name", "deploy.yml", service="eda", extra_query_params={"project_id": 9})
+
+                self.assertEqual(result, 72)
+                (request,) = _request_calls(client)
+                self.assertEqual(_request_filters(client, request), {"name": ["deploy.yml"], "project_id": ["9"]})
+
     def test_eda_lookup_rejects_duplicate_exact_names(self):
         for client in (_service(), _direct_client()):
             _set_responses(

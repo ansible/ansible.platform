@@ -332,7 +332,8 @@ class BaseAPIClient(ABC):
             response_data = self.search_api(api_path, query_params=query, service=service)
         results = response_data.get("results", [])
         if eda_name_lookup:
-            normalize = str.casefold if endpoint.strip("/") == "activations" else str
+            # Activation and rulebook name filters are case-insensitive substring searches.
+            normalize = str.casefold if endpoint.strip("/") in {"activations", "rulebooks"} else str
             expected_name = normalize(str(lookup_value))
             results = [item for item in results if item.get(lookup_field) is not None and normalize(str(item[lookup_field])) == expected_name]
         if not results:
