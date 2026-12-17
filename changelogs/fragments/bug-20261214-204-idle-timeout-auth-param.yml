@@ -1,0 +1,2 @@
+bugfixes:
+  - Strip the documented ``persistent_manager_idle_timeout`` authentication parameter before resource model construction (BUG-20261214-204).

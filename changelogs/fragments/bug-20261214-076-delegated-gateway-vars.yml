@@ -1,0 +1,2 @@
+bugfixes:
+  - Use delegated-host Gateway connection variables for tasks with ``delegate_to`` (BUG-20261214-076).
