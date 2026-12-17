@@ -1,0 +1,5 @@
+---
+bugfixes:
+  - application - Report no change in check mode when the specified organization and user resolve to the references already stored by Gateway.
+  - application - Compare redirect and post-logout URI lists in Gateway's stored format so matching lists report no change in check mode.
+...
