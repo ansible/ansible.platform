@@ -10,48 +10,53 @@ from ansible_collections.ansible.platform.plugins.plugin_utils.platform.exceptio
 
 
 class TestApplicationActionOutput(unittest.TestCase):
-    def test_unchanged_results_split_both_redirect_uri_fields(self):
-        for state in ("present", "enforced"):
-            with self.subTest(state=state):
-                action = ActionModule.__new__(ActionModule)
-                action._task = MagicMock()
-                action._task.check_mode = False
-                action._display = MagicMock()
-                action._display.verbosity = 0
-                manager = MagicMock()
-                manager.execute.return_value = {
-                    "id": 7,
-                    "name": "example",
-                    "redirect_uris": "https://one.example/callback?scope=read,write https://two.example/callback",
-                    "post_logout_redirect_uris": "https://one.example/logout?state=a,b https://two.example/logout",
+    def test_unchanged_result_keeps_application_fields_nested(self):
+        action = ActionModule.__new__(ActionModule)
+        action._task = MagicMock(args={"name": "example", "state": "present"})
+        action._task.check_mode = False
+        action._display = MagicMock()
+        action._display.verbosity = 0
+        manager = MagicMock()
+        manager.execute.return_value = {
+            "id": 7,
+            "name": "example",
+            "client_id": "client-123",
+            "redirect_uris": "https://one.example/callback?scope=read,write https://two.example/callback",
+            "post_logout_redirect_uris": "https://one.example/logout?state=a,b https://two.example/logout",
+        }
+        prepared = {
+            "result": {},
+            "argspec": {
+                "argument_spec": {
+                    "name": {},
+                    "redirect_uris": {"type": "list", "elements": "str"},
+                    "post_logout_redirect_uris": {"type": "list", "elements": "str"},
                 }
-                prepared = {
-                    "result": {},
-                    "argspec": {
-                        "argument_spec": {
-                            "name": {},
-                            "redirect_uris": {"type": "list", "elements": "str"},
-                            "post_logout_redirect_uris": {"type": "list", "elements": "str"},
-                        }
-                    },
-                    "validated_params": {"name": "example", "state": state},
-                    "resource_data": {"name": "example"},
-                    "write_only_data": {},
-                    "manager": manager,
-                }
+            },
+            "validated_params": {"name": "example", "state": "present"},
+            "resource_data": {"name": "example"},
+            "write_only_data": {},
+            "manager": manager,
+        }
 
-                with patch.object(action, "_prepare_action", return_value=prepared):
-                    with patch.object(action, "_should_update", return_value=False):
-                        result = action.run(task_vars={})
+        with patch.object(action, "_prepare_action", return_value=prepared):
+            with patch.object(action, "_should_update", return_value=False):
+                result = action.run(task_vars={})
 
-                redirect_uris = ["https://one.example/callback?scope=read,write", "https://two.example/callback"]
-                post_logout_uris = ["https://one.example/logout?state=a,b", "https://two.example/logout"]
-                self.assertFalse(result["changed"])
-                self.assertEqual(result["redirect_uris"], redirect_uris)
-                self.assertEqual(result["post_logout_redirect_uris"], post_logout_uris)
-                self.assertEqual(result["application"]["redirect_uris"], redirect_uris)
-                self.assertEqual(result["application"]["post_logout_redirect_uris"], post_logout_uris)
-                manager.execute.assert_called_once_with(operation="find", module_name="application", ansible_data={"name": "example"})
+        redirect_uris = ["https://one.example/callback?scope=read,write", "https://two.example/callback"]
+        post_logout_uris = ["https://one.example/logout?state=a,b", "https://two.example/logout"]
+        expected_result = {
+            "changed": False,
+            "failed": False,
+            "application": {
+                "id": 7,
+                "name": "example",
+                "redirect_uris": redirect_uris,
+                "post_logout_redirect_uris": post_logout_uris,
+            },
+        }
+        self.assertEqual(result, expected_result)
+        manager.execute.assert_called_once_with(operation="find", module_name="application", ansible_data={"name": "example"})
 
 
 def _run_check_mode(manager, options, *, stored_fields=None):

@@ -73,7 +73,11 @@ EXAMPLES = """
 
 RETURN = """
 feature_flag:
-  description: The feature flag's values and read-only metadata from Gateway.
+  description:
+    - The feature flag's values and read-only metadata from Gateway.
+    - Flat top-level aliases for C(id), C(name), and C(value) on successful updates
+      are deprecated in collection version 2026.12 and will be removed in the
+      next major collection series. Use C(result.feature_flag) to read these values.
   returned: when a feature flag is found or updated
   type: dict
   contains:
@@ -134,19 +138,19 @@ feature_flag:
 
 id:
   description: The unique ID of the feature flag.
-  returned: when a flag ID is available
+  returned: on successful updates
   type: int
   sample: 1
 
 name:
   description: The name of the feature flag.
-  returned: when a feature flag is found or updated
+  returned: on successful updates
   type: str
   sample: FEATURE_EXAMPLE_ENABLED
 
 value:
   description: The configured value of the feature flag.
-  returned: when a feature flag is found or updated
+  returned: on successful updates
   type: str
   sample: 'True'
 """

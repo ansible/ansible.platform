@@ -291,10 +291,18 @@ changed:
 
 role_team_assignment:
   description: >
-    The role assignment after the operation. For multi-object assignments
+    The role assignment returned by the operation. For multi-object assignments
     (C(assignment_objects)) this reflects the first assignment; see C(assignments)
     for the full list. Internal fields (C(created), C(url), C(state)) are excluded.
-  returned: when state is present or exists
+
+    With C(assignment_objects), the first returned assignment's identifiers
+    and selectors are also available at the top level when it has an ID.
+    On the single/global assignment path, a newly created assignment may
+    return flat C(id), C(name), and C(summary_fields). These aliases are
+    deprecated in collection version 2026.12 and will be removed in the next
+    major collection series. Use C(result.role_team_assignment) to read the
+    first assignment.
+  returned: on successful operations
   type: dict
   contains:
     id:
@@ -318,9 +326,13 @@ role_team_assignment:
 
 assignments:
   description: >
-    Full list of assignment results when C(assignment_objects) contains more
-    than one entry. Each element has the same structure as C(role_team_assignment).
-  returned: when assignment_objects has more than one entry
+    Full list of assignment results for C(assignment_objects).
+  returned: when assignment_objects is used and the task succeeds
   type: list
+
+exists:
+  description: Whether a matching assignment was found.
+  returned: when assignment_objects is used and state=exists succeeds
+  type: bool
 ...
 """

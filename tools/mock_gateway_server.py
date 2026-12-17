@@ -322,6 +322,12 @@ class Store:
                 "client_secret": lambda: secrets.token_hex(32),
             },
         )
+        self._resources[("gateway", "tokens")] = GenericResource(
+            resource_name="tokens",
+            required_fields=[],
+            start_id=4500,
+            post_only_fields={"token": lambda: secrets.token_hex(16)},
+        )
         defs: List[tuple] = [
             # (endpoint_name, required_fields, start_id)
             ("authenticators", ["name"], 3100),
@@ -338,7 +344,6 @@ class Store:
             ("service_nodes", ["name"], 4200),
             ("service_types", ["name"], 4300),
             ("services", ["name"], 4400),
-            ("tokens", [], 4500),
             ("ui_plugin_routes", ["name"], 4600),
         ]
         for endpoint, required, start_id in defs:
