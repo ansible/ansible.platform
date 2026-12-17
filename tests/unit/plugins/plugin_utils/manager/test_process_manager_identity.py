@@ -12,3 +12,10 @@ def test_manager_identity_includes_gateway_url():
     second = GatewayConfig(base_url="https://two.example", username="admin", password="secret")
 
     assert ProcessManager.manager_identity_hash(first) != ProcessManager.manager_identity_hash(second)
+
+
+def test_manager_identity_ignores_trailing_gateway_url_slashes():
+    first = GatewayConfig(base_url="https://gateway.example/aap")
+    second = GatewayConfig(base_url="https://gateway.example/aap///")
+
+    assert ProcessManager.manager_identity_hash(first) == ProcessManager.manager_identity_hash(second)
