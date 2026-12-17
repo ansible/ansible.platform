@@ -41,6 +41,18 @@ class TestHttpPortRenamePayload(unittest.TestCase):
                 patch_calls = [call for call in client._make_request.call_args_list if call.args[0].upper() == "PATCH"]
                 self.assertEqual(patch_calls, [])
 
+    def test_blank_rename_skips_update_in_both_client_modes(self):
+        current_resource = {"id": 17, "name": "old-port", "number": 8443, "use_https": False, "is_api_port": False}
+
+        for client_class in (DirectHTTPClient, PlatformService):
+            with self.subTest(client=client_class.__name__):
+                client = self._client(client_class, current_resource, current_resource)
+
+                result = client.execute("update", "http_port", {"id": 17, "name": "old-port", "new_name": ""})
+
+                self.assertFalse(result["changed"])
+                self.assertEqual([call.args[0].upper() for call in client._make_request.call_args_list], ["GET"])
+
     @staticmethod
     def _client(client_class, current_resource, renamed_resource):
         client = client_class.__new__(client_class)

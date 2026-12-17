@@ -11,6 +11,8 @@ from ....platform.base_transform import BaseTransformMixin
 from ....platform.exceptions import APIError, PlatformError, ResourceNotFoundError
 from ....platform.types import EndpointOperation, TransformContext
 
+CLEARABLE_STRING_FIELDS = frozenset({"algorithm", "description", "redirect_uris", "post_logout_redirect_uris", "app_url"})
+
 
 @dataclass
 class APIApplication_v1(BaseTransformMixin):
@@ -176,6 +178,7 @@ class ApplicationTransformMixin_v1(BaseTransformMixin):
                 path_params=["id"],
                 required_for="update",
                 order=1,
+                clearable_string_fields=CLEARABLE_STRING_FIELDS,
             ),
             "delete": EndpointOperation(
                 path="/api/gateway/v1/applications/{id}/",
