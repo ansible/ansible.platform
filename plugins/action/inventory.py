@@ -47,7 +47,7 @@ class ActionModule(BaseResourceActionPlugin):
             return super()._find_existing_resource(manager, resource_data)
 
         # The constructed list is kind-filtered, but its detail view is not.
-        if not str(resource_data.get("name", "")).strip().isdigit():
+        if resource_data.get("_platform_find_by_name") or not str(resource_data.get("name", "")).strip().isdigit():
             try:
                 found = super()._find_existing_resource(manager, resource_data)
             except ValueError as exc:
@@ -66,6 +66,7 @@ class ActionModule(BaseResourceActionPlugin):
         if found.get("kind") != CONSTRUCTED_KIND:
             raise AnsibleError("source_vars and limit cannot be applied to an existing inventory that is not constructed")
         detail_lookup = {**resource_data, "name": str(found["id"])}
+        detail_lookup.pop("_platform_find_by_name", None)
         return super()._find_existing_resource(manager, detail_lookup)
 
     def _should_update(self, desired_data, current_data):

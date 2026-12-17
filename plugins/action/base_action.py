@@ -24,8 +24,10 @@ import time
 import traceback
 from collections import ChainMap
 from dataclasses import asdict, fields
+from functools import lru_cache
 from pathlib import Path
 from typing import Any, Dict, NamedTuple, Optional, Tuple, Union
+from urllib.parse import urlsplit
 
 import yaml
 from ansible.errors import AnsibleError
@@ -38,6 +40,15 @@ from ansible_collections.ansible.platform.plugins.plugin_utils.manager.rpc_clien
 from ansible_collections.ansible.platform.plugins.plugin_utils.platform.direct_client import DirectHTTPClient
 from ansible_collections.ansible.platform.plugins.plugin_utils.platform.exceptions import ResourceNotFoundError
 from ansible_collections.ansible.platform.plugins.plugin_utils.platform.idempotency import canonical_json_object
+from ansible_collections.ansible.platform.plugins.plugin_utils.platform.registry import APIVersionRegistry
+from ansible_collections.ansible.platform.plugins.plugin_utils.platform.types import should_omit_empty_update_string
+
+
+@lru_cache(maxsize=1)
+def _api_version_registry() -> APIVersionRegistry:
+    """Return the action-side registry used to identify a resource's API service."""
+    return APIVersionRegistry()
+
 
 # ---------------------------------------------------------------------------
 # Logging strategy for action plugins
@@ -59,6 +70,43 @@ from ansible_collections.ansible.platform.plugins.plugin_utils.platform.idempote
 # Ansible correctly wires up the file handler.
 # ---------------------------------------------------------------------------
 display = Display()
+
+_GATEWAY_HOST_VAR_NAMES = ("aap_hostname", "gateway_hostname", "gateway_url")
+_GATEWAY_CONNECTION_VAR_NAMES = frozenset(
+    {
+        *_GATEWAY_HOST_VAR_NAMES,
+        "aap_username",
+        "gateway_username",
+        "aap_password",
+        "gateway_password",
+        "aap_token",
+        "gateway_token",
+        "aap_validate_certs",
+        "gateway_validate_certs",
+        "validate_certs",
+        "aap_ca_bundle",
+        "gateway_ca_bundle",
+        "ansible_platform_ca_bundle",
+        "aap_request_timeout",
+        "gateway_request_timeout",
+        "request_timeout",
+        "aap_max_retries",
+        "max_retries",
+        "aap_retry_backoff_factor",
+        "retry_backoff_factor",
+        "persistent_manager_idle_timeout",
+        "platform_connection_mode",
+    }
+)
+
+
+def _gateway_url_identity(url: str) -> tuple[str, Optional[str], Optional[int], str, str, str]:
+    """Normalize the Gateway endpoint for comparison with a connection URL."""
+    parsed = urlsplit(url)
+    port = parsed.port
+    if port is None:
+        port = {"http": 80, "https": 443}.get(parsed.scheme)
+    return parsed.scheme, parsed.hostname, port, parsed.path.rstrip("/"), parsed.query, parsed.fragment
 
 
 class ValidatedActionInput(NamedTuple):
@@ -253,6 +301,123 @@ class BaseResourceActionPlugin(ActionBase):
     MODEL_CLASS = None  # type: Optional[type]
     LOOKUP_FIELD = "name"
 
+    # Modules whose earlier implementations returned flat resource results.
+    _FLAT_RESULT_COMPAT_MODULES = {
+        "gateway": frozenset(
+            {
+                "application",
+                "authenticator",
+                "authenticator_map",
+                "authenticator_user",
+                "ca_certificate",
+                "http_port",
+                "organization",
+                "role_definition",
+                "role_team_assignment",
+                "role_user_assignment",
+                "route",
+                "service",
+                "service_cluster",
+                "service_key",
+                "service_node",
+                "service_type",
+                "team",
+                "ui_plugin_route",
+                "user",
+            }
+        ),
+        "controller": frozenset(
+            {
+                "controller_credential",
+                "controller_credential_input_source",
+                "controller_credential_type",
+                "controller_project",
+                "execution_environment",
+                "group",
+                "host",
+                "instance_group",
+                "instance",
+                "inventory",
+                "inventory_source",
+                "job_template",
+                "label",
+                "notification_template",
+                "schedule",
+                "workflow_job_template",
+                "workflow_job_template_node",
+            }
+        ),
+        "eda": frozenset(
+            {
+                "decision_environment",
+                "eda_credential",
+                "eda_credential_input_source",
+                "eda_credential_type",
+                "event_stream",
+            }
+        ),
+    }
+
+    # Gateway write aliases follow the shipped stable-2.7 contract. The audit in
+    # docs/compatibility/flat-result-contract-audit.md pins the release.
+    # Role assignments used custom result builders.
+    _FLAT_RESULT_GATEWAY_WRITE_MODULES = (_FLAT_RESULT_COMPAT_MODULES["gateway"] - {"role_team_assignment", "role_user_assignment"}) | {"feature_flag"}
+
+    # Custom Gateway assignment helpers used create_if_needed() rather than
+    # update_if_needed(); their check-mode update path did not add a flat ID.
+    _FLAT_RESULT_CHECK_MODE_UPDATE_MODULES = {
+        "gateway": _FLAT_RESULT_COMPAT_MODULES["gateway"] - {"authenticator_user", "role_team_assignment", "role_user_assignment"},
+        "controller": _FLAT_RESULT_COMPAT_MODULES["controller"],
+    }
+
+    # Only these earlier module implementations returned a flat resource ID
+    # from state: exists. Shared action-plugin support does not imply that the
+    # earlier result contract included a top-level ID.
+    _FLAT_RESULT_EXISTS_MODULES = {
+        "gateway": frozenset(
+            {
+                "application",
+                "authenticator",
+                "authenticator_map",
+                "authenticator_user",
+                "ca_certificate",
+                "http_port",
+                "organization",
+                "role_definition",
+                "route",
+                "service",
+                "service_cluster",
+                "service_key",
+                "service_node",
+                "service_type",
+                "team",
+                "ui_plugin_route",
+                "user",
+            }
+        ),
+        "controller": frozenset(
+            {
+                "controller_credential",
+                "controller_credential_input_source",
+                "controller_credential_type",
+                "controller_project",
+                "execution_environment",
+                "group",
+                "host",
+                "instance_group",
+                "inventory",
+                "inventory_source",
+                "job_template",
+                "label",
+                "notification_template",
+                "schedule",
+                "workflow_job_template",
+                "workflow_job_template_node",
+            }
+        ),
+        "eda": frozenset({"eda_credential_input_source"}),
+    }
+
     # Shared constants used by the standard run() and concrete subclasses
     # Fields that are sent TO the API as operation directives but never returned
     # by GET/LIST responses.  Including them in idempotency comparisons always
@@ -268,6 +433,10 @@ class BaseResourceActionPlugin(ActionBase):
     # Fields whose API transforms already clear an omitted value to an empty string.
     _ENFORCED_EMPTY_STRING_FIELDS: frozenset[str] = frozenset()
 
+    # Explicit empty strings that the resource API accepts as clears during updates.
+    # None preserves legacy comparison behavior; an explicit set omits other empty strings.
+    _CLEARABLE_STRING_FIELDS: Optional[frozenset[str]] = None
+
     # Fields whose API update hook clears an omitted value to null.
     _ENFORCED_NULL_FIELDS: frozenset[str] = frozenset()
 
@@ -277,6 +446,9 @@ class BaseResourceActionPlugin(ActionBase):
     # API-generated fields returned flat only (not in nested dict, not round-trip safe as input).
     # Subclasses override with module-specific fields.
     _EXTRA_RETURN_FIELDS: frozenset = frozenset()
+
+    # Fields omitted from both nested and flat results.
+    _EXCLUDED_RESULT_FIELDS: frozenset[str] = frozenset()
 
     # Selector IDs that are user-visible response fields. Other ``*_id`` fields
     # are stripped from final output because they are internal resolved FKs.
@@ -351,6 +523,7 @@ class BaseResourceActionPlugin(ActionBase):
             "aap_ca_bundle",
             "gateway_ca_bundle",
             "ansible_platform_ca_bundle",
+            "persistent_manager_idle_timeout",
         }
     )
     _ANSIBLE_DIRECTIVES = frozenset({"state", "new_name"})
@@ -452,6 +625,21 @@ class BaseResourceActionPlugin(ActionBase):
             dict: The matching resource.
         """
         return manager.execute(operation="find", module_name=self.MODULE_NAME, ansible_data=resource_data)
+
+    def _rename_lookup_data(self, resource_data: dict, new_name: str) -> dict:
+        """Use the literal rename target as the lookup value within the current scope.
+
+        Args:
+            resource_data: Validated resource fields and lookup scope.
+            new_name: Requested name of the rename target.
+
+        Returns:
+            dict: Data for finding the target by name.
+        """
+        lookup_data = {**resource_data, self.LOOKUP_FIELD: new_name, "_platform_find_by_name": True}
+        lookup_data.pop("new_name", None)
+        lookup_data.pop("id", None)
+        return lookup_data
 
     def _build_ansible_data(self, resource: Any, validated_params: dict, operation: str) -> dict:
         """Build the ansible_data dict that is sent to manager.execute().
@@ -633,7 +821,10 @@ class BaseResourceActionPlugin(ActionBase):
         # present, even when its value is None. Normal resource payloads omit
         # None, so treat it as absent during validation; composite imports opt
         # into restoring explicitly supplied nulls after validation below.
-        validation_args = {key: value for key, value in self._task.args.items() if value is not None}
+        documented_fields = argspec.get("argument_spec", {})
+        validation_args = {
+            key: value for key, value in self._task.args.items() if value is not None and (key not in self._READ_ONLY_FIELDS or key in documented_fields)
+        }
         validated_input = self._validate_data(validation_args, argspec, "input")
         validated_params = dict(validated_input.validated_parameters)
         # Ansible retains supplied aliases alongside their canonical names.
@@ -655,6 +846,52 @@ class BaseResourceActionPlugin(ActionBase):
             supplied_fields = check_type_dict(supplied_item)
             explicit_items.append({key: validated_item[key] for key in supplied_fields})
         return explicit_items
+
+    def _delegated_gateway_vars(self, task_vars: dict) -> Optional[dict]:
+        """Return the delegated host's variable mapping when delegation is active."""
+        delegate_to = getattr(self._task, "delegate_to", None)
+        if not isinstance(delegate_to, str) or not delegate_to:
+            return None
+
+        delegated_vars_by_host = task_vars.get("ansible_delegated_vars")
+        if not isinstance(delegated_vars_by_host, dict):
+            return None
+
+        delegated_vars = delegated_vars_by_host.get(delegate_to)
+        return delegated_vars if isinstance(delegated_vars, dict) else None
+
+    def _effective_gateway_task_vars(self, task_vars: dict) -> dict:
+        """Use delegated-host variables without inheriting the original host's Gateway settings."""
+        delegated_vars = self._delegated_gateway_vars(task_vars)
+        if delegated_vars is None:
+            return task_vars
+
+        # Remove all Gateway aliases first so an original-host alias cannot outrank
+        # a different alias supplied by the delegated host (or leak credentials).
+        effective = {key: value for key, value in task_vars.items() if key not in _GATEWAY_CONNECTION_VAR_NAMES}
+        effective.update(delegated_vars)
+        effective["inventory_hostname"] = getattr(self._task, "delegate_to")
+        return effective
+
+    def _template_gateway_task_vars(self, task_vars: dict, *, template_vars: Optional[dict] = None) -> dict:
+        """Template Gateway settings, optionally against delegated-host variables."""
+        effective = dict(task_vars)
+        original_available_variables = None
+        try:
+            if template_vars is not None:
+                original_available_variables = self._templar.available_variables
+                self._templar.available_variables = template_vars
+
+            for key in _GATEWAY_CONNECTION_VAR_NAMES.intersection(effective):
+                try:
+                    effective[key] = self._templar.template(effective[key])
+                except Exception:
+                    if not self._task.no_log:
+                        self._display.warning(f"Could not template connection variable {key}")
+        finally:
+            if template_vars is not None:
+                self._templar.available_variables = original_available_variables
+        return effective
 
     def _get_or_spawn_manager(self, task_vars: dict) -> Tuple[Union["DirectHTTPClient", "ManagerRPCClient"], Optional[Dict[str, Any]]]:
         """
@@ -689,6 +926,11 @@ class BaseResourceActionPlugin(ActionBase):
         # Import platform SDK modules
         from ansible_collections.ansible.platform.plugins.plugin_utils.platform.config import extract_gateway_config
 
+        # Ansible keeps the original host in task_vars for delegated tasks.
+        # Connection settings and their templates must come from the delegated host.
+        delegated_gateway_vars = self._delegated_gateway_vars(task_vars)
+        effective_task_vars = self._effective_gateway_task_vars(task_vars)
+
         # Collect task-level environment vars (e.g. SSL_CERT_FILE, REQUESTS_CA_BUNDLE, proxy
         # settings) and inventory aap_ca_bundle BEFORE dispatching so they reach the manager
         # subprocess regardless of which connection mode is in use (local, http-direct, http-persistent).
@@ -704,7 +946,23 @@ class BaseResourceActionPlugin(ActionBase):
         if task_env:
             self._display.vvvv(f"Forwarding {len(task_env)} task-level env var(s) to manager: {list(task_env.keys())}")
 
-        gateway_config = extract_gateway_config(task_args=self._task.args, host_vars=task_vars, environment=ChainMap(task_env, os.environ))
+        templated_task_vars = self._template_gateway_task_vars(effective_task_vars, template_vars=delegated_gateway_vars)
+        connection_vars = task_vars if delegated_gateway_vars is None else delegated_gateway_vars
+        ansible_host = self._play_context.remote_addr or connection_vars.get("ansible_host")
+        generic_http_url = (
+            self._connection.transport == "ansible.platform.http"
+            and isinstance(ansible_host, str)
+            and not any(self._task.args.get(key) or templated_task_vars.get(key) for key in _GATEWAY_HOST_VAR_NAMES)
+            and urlsplit(ansible_host).scheme in {"http", "https"}
+        )
+        gateway_config = extract_gateway_config(
+            task_args=self._task.args,
+            host_vars=templated_task_vars,
+            required=not generic_http_url,
+            environment=ChainMap(task_env, os.environ),
+        )
+        if generic_http_url and _gateway_url_identity(ansible_host) != _gateway_url_identity(gateway_config.base_url):
+            raise AnsibleError("Set aap_hostname to select the Gateway for ansible.platform.http. An ansible_host URL does not set the Gateway.")
 
         # DISPATCHER: Delegate to connection plugin's get_client() when available;
         # otherwise support connection: local by spawning an ephemeral manager.
@@ -712,7 +970,7 @@ class BaseResourceActionPlugin(ActionBase):
             if hasattr(self._connection, "get_client"):
                 self._display.vvvv(f"Dispatching to connection plugin get_client() (type={type(self._connection).__name__})")
 
-                client, facts_to_set = self._connection.get_client(task_vars, gateway_config, task_env=task_env or None)
+                client, facts_to_set = self._connection.get_client(effective_task_vars, gateway_config, task_env=task_env or None)
                 self._display.vvvv(f"Got client from connection plugin: {type(client).__name__}")
                 return client, facts_to_set
             else:
@@ -723,7 +981,7 @@ class BaseResourceActionPlugin(ActionBase):
                 )
                 from ansible_collections.ansible.platform.plugins.plugin_utils.manager.process_manager import spawn_ephemeral_client
 
-                client, facts_to_set = spawn_ephemeral_client(task_vars, gateway_config, task_env=task_env or None)
+                client, facts_to_set = spawn_ephemeral_client(effective_task_vars, gateway_config, task_env=task_env or None)
                 return client, facts_to_set
         except Exception as e:
             tb = traceback.format_exc()
@@ -1313,6 +1571,8 @@ class BaseResourceActionPlugin(ActionBase):
                 # Field not returned by API — cannot compare, assume no change
                 continue
             current_val = current_data[key]
+            if should_omit_empty_update_string(key, desired_val, self._CLEARABLE_STRING_FIELDS):
+                continue
             if key in self._NULLABLE_FK_FIELDS and desired_val == "":
                 if current_val not in (None, ""):
                     return True
@@ -1321,6 +1581,7 @@ class BaseResourceActionPlugin(ActionBase):
                 key not in self._MUTABLE_FK_FIELDS
                 and isinstance(desired_val, str)
                 and not desired_val.isdigit()
+                and not (desired_val == "" and self._CLEARABLE_STRING_FIELDS is not None and key in self._CLEARABLE_STRING_FIELDS)
                 and (isinstance(current_val, str) and current_val.isdigit())
             ):
                 continue
@@ -1357,6 +1618,74 @@ class BaseResourceActionPlugin(ActionBase):
 
         return False
 
+    def _flat_result_compat_fields(self, manager_result: dict, operation: str) -> dict:
+        """Return flat fields that the earlier module implementation exposed on this path.
+
+        The earlier Controller helper returned only ``id`` for existing,
+        unchanged, updated, and deleted resources. Create results retain
+        ``name`` when the response supplies an identity field. The EDA
+        helper returned ``id`` without ``name``.
+        The earlier Gateway helper also returned identity aliases and selected
+        metadata on create. The shipped Gateway team assignment list also
+        copied the primary assignment's fields to the result root.
+        """
+        service = _api_version_registry().get_service_for_module(self.MODULE_NAME)
+        if self.MODULE_NAME not in self._FLAT_RESULT_COMPAT_MODULES.get(service, ()):
+            return {}
+        if service == "gateway" and operation == "unchanged":
+            # The shipped Gateway no-op result kept the resource nested.
+            return {}
+        task_args = getattr(self._task, "args", {})
+        if isinstance(task_args, dict) and task_args.get("state") in {"enforced", "merged"}:
+            # Gateway enforced writes add their shipped aliases when formatting the write response.
+            return {}
+
+        if self.MODULE_NAME == "role_team_assignment" and operation == "assignment_objects":
+            # The shipped team assignment list copied the cleaned first assignment.
+            # The receiving team's organization was added later as a lookup input.
+            fields = {"id", "role_definition", "team", "team_ansible_id", "object_id", "object_ansible_id", "object_name", "object_type"}
+            return {key: manager_result[key] for key in fields - self._EXCLUDED_RESULT_FIELDS if key in manager_result}
+
+        if operation == "find" and self.MODULE_NAME not in self._FLAT_RESULT_EXISTS_MODULES.get(service, ()):
+            return {}
+
+        # The original assignment helpers had no flat update result.
+        if service == "gateway" and operation == "update" and self.MODULE_NAME in {"authenticator_user", "role_team_assignment", "role_user_assignment"}:
+            return {}
+
+        fields = {"id"}
+        if operation == "create":
+            if service in {"gateway", "controller"}:
+                fields.add("name")
+            if service == "gateway":
+                fields.update({"username", "identifier", "hostname"})
+            if self.MODULE_NAME in {"authenticator_user", "role_team_assignment", "role_user_assignment"}:
+                fields.add("summary_fields")
+
+        # Gateway write results include selected response fields as flat-only outputs.
+        if service == "gateway" and operation in {"create", "update"}:
+            fields.update(self._EXTRA_RETURN_FIELDS)
+
+        # The earlier EDA credential copy path returned only changed=True.
+        copy_from = task_args.get("copy_from") if isinstance(task_args, dict) else None
+        if service == "eda" and self.MODULE_NAME == "eda_credential" and operation in {"create", "update", "unchanged"} and copy_from:
+            return {}
+
+        # Controller's copy helper returned these fields instead of the
+        # ordinary create name. Only copy modules with a previously supported copy option
+        # can produce them, so include them only when the old helper emitted
+        # them in its result data.
+        if service == "controller" and operation == "create" and copy_from:
+            fields = {"id", "copied", "copy_checks"}
+
+        fields -= self._EXCLUDED_RESULT_FIELDS
+        output = {key: manager_result[key] for key in fields if key in manager_result}
+        if operation == "create" and service in {"gateway", "controller"} and "name" in fields:
+            for identity_field in ("name", "username", "identifier", "hostname"):
+                if identity_field in manager_result and identity_field not in self._EXCLUDED_RESULT_FIELDS:
+                    output["name"] = manager_result[identity_field]
+        return output
+
     def _format_resource_output(self, manager_result: dict, argspec: dict) -> Tuple[dict, dict]:
         """Format manager output for nested and flat module results.
 
@@ -1369,7 +1698,8 @@ class BaseResourceActionPlugin(ActionBase):
         """
         strip_from_resource = self._ANSIBLE_DIRECTIVES | (self._READ_ONLY_FIELDS - {"id"}) | {"changed"}
         argspec_fields = set(argspec.get("argument_spec", {}).keys())
-        argspec_resource_fields = (argspec_fields - self._ANSIBLE_DIRECTIVES) | {"id"} | self._PRESERVE_RESULT_ID_FIELDS
+        argspec_resource_fields = (argspec_fields - self._ANSIBLE_DIRECTIVES - self._EXTRA_RETURN_FIELDS) | {"id"} | self._PRESERVE_RESULT_ID_FIELDS
+        argspec_resource_fields -= self._EXCLUDED_RESULT_FIELDS
         filtered = {k: v for k, v in manager_result.items() if k in argspec_resource_fields}
         # The API returns these URI lists as whitespace-separated strings. Split
         # them before Ansible's list validator can treat URI commas as separators.
@@ -1406,8 +1736,24 @@ class BaseResourceActionPlugin(ActionBase):
             if isinstance(value, str):
                 validated_output[field] = value.split() if value.strip() else None
 
-        extra_flat = {k: manager_result[k] for k in self._EXTRA_RETURN_FIELDS if k in manager_result and manager_result[k] is not None}
+        flat_extra_fields = self._EXTRA_RETURN_FIELDS - self._EXCLUDED_RESULT_FIELDS
+        extra_flat = {k: manager_result[k] for k in flat_extra_fields if k in manager_result and manager_result[k] is not None}
         return validated_output, extra_flat
+
+    @staticmethod
+    def _format_nested_resource_output(validated_output: dict, manager_result: dict) -> dict:
+        """Build the nested resource result from the formatted API data.
+
+        Subclasses can include documented read-only fields in this result.
+
+        Args:
+            validated_output: The fields already formatted for this resource.
+            manager_result: The original resource data from the manager.
+
+        Returns:
+            dict: The nested resource result.
+        """
+        return validated_output
 
     def run(self, tmp: object = None, task_vars: Optional[dict] = None) -> dict:
         """
@@ -1466,15 +1812,14 @@ class BaseResourceActionPlugin(ActionBase):
                         raise
                     find_result, exists = {}, False
                 flat_fields, extra_flat = self._format_resource_output(find_result, argspec) if exists else ({}, {})
+                compat_flat = self._flat_result_compat_fields({**find_result, **flat_fields, **extra_flat}, "find") if exists else {}
                 result.update(
                     {
-                        **flat_fields,
-                        **extra_flat,
+                        **compat_flat,
                         "changed": False,
                         "failed": False,
                         "exists": exists,
-                        self.MODULE_NAME: flat_fields,
-                        "id": flat_fields.get("id") if exists else None,
+                        self.MODULE_NAME: self._format_nested_resource_output(flat_fields, find_result) if exists else {},
                     }
                 )
                 return result
@@ -1490,29 +1835,46 @@ class BaseResourceActionPlugin(ActionBase):
             text_reset_only = False
             # ---- present: idempotent create (find -> compare ->  update only if changed) -----
             if operation == "create" and state == "present":
+                find_result = None
                 try:
                     find_result = self._find_existing_resource(manager, resource_data)
-                    if find_result and find_result.get("id"):
-                        desired_update = {key: value for key, value in resource_data.items() if key not in omitted_defaults}
-                        if not self._should_update(desired_update, find_result):
-                            flat_fields, extra_flat = self._format_resource_output(find_result, argspec)
-                            # Nothing changed — return current state without touching API
-                            result.update(
-                                {
-                                    **flat_fields,
-                                    **extra_flat,
-                                    "changed": False,
-                                    "failed": False,
-                                    self.MODULE_NAME: flat_fields,
-                                    "id": find_result.get("id"),
-                                }
-                            )
-                            return result
-                        operation = "update"
-                        resource.id = find_result["id"]
                 except Exception as exc:
                     if not self._is_resource_not_found(exc):
                         raise
+
+                if not find_result or not find_result.get("id"):
+                    rename_target = validated_params.get("new_name")
+                    current_name = resource_data.get(self.LOOKUP_FIELD)
+                    if rename_target and str(rename_target) != str(current_name):
+                        alternate_data = self._rename_lookup_data(resource_data, rename_target)
+                        try:
+                            find_result = self._find_existing_resource(manager, alternate_data)
+                        except Exception as exc:
+                            if not self._is_resource_not_found(exc):
+                                raise
+                        if find_result and find_result.get("id"):
+                            lookup_val = find_result.get(self.LOOKUP_FIELD)
+                            if lookup_val != rename_target:
+                                raise AnsibleError(f"Could not verify the rename target {rename_target!r}")
+                            resource_data[self.LOOKUP_FIELD] = lookup_val
+
+                if find_result and find_result.get("id"):
+                    desired_update = {key: value for key, value in resource_data.items() if key not in omitted_defaults}
+                    if not self._should_update(desired_update, find_result):
+                        flat_fields, extra_flat = self._format_resource_output(find_result, argspec)
+                        compat_flat = self._flat_result_compat_fields({**find_result, **flat_fields, **extra_flat}, "unchanged")
+                        # Nothing changed — return current state without touching API
+                        result.update(
+                            {
+                                **compat_flat,
+                                "changed": False,
+                                "failed": False,
+                                self.MODULE_NAME: self._format_nested_resource_output(flat_fields, find_result),
+                            }
+                        )
+                        return result
+                    operation = "update"
+                    resource.id = find_result["id"]
 
             # ---- absent: find by lookup field to get id --------------------
             if operation == "delete" and not getattr(resource, "id", None):
@@ -1576,13 +1938,13 @@ class BaseResourceActionPlugin(ActionBase):
                     supplied_fields_changed = self._should_update(merged, find_result)
                     if not fields_to_clear and not needs_null_reset and not supplied_fields_changed:
                         flat_fields, extra_flat = self._format_resource_output(find_result, argspec)
+                        compat_flat = self._flat_result_compat_fields({**find_result, **flat_fields, **extra_flat}, "update")
                         result.update(
                             {
-                                **flat_fields,
-                                **extra_flat,
+                                **compat_flat,
                                 "changed": False,
                                 "failed": False,
-                                self.MODULE_NAME: flat_fields,
+                                self.MODULE_NAME: self._format_nested_resource_output(flat_fields, find_result),
                             }
                         )
                         return result
@@ -1626,20 +1988,25 @@ class BaseResourceActionPlugin(ActionBase):
                             "changed": bool(resource_id),
                             "failed": False,
                             self.MODULE_NAME: resource_output,
-                            **({"id": resource_id} if resource_id is not None else {}),
                         }
                     )
                 else:
+                    resource_id = getattr(resource, "id", None)
                     result.update(
                         {
                             "changed": True,
                             "failed": False,
                             self.MODULE_NAME: {
                                 self.LOOKUP_FIELD: lookup_val,
-                                "id": getattr(resource, "id", None),
+                                "id": resource_id,
                             },
                         }
                     )
+                    service = _api_version_registry().get_service_for_module(self.MODULE_NAME)
+                    # Only legacy present updates exposed a flat ID in check mode.
+                    if state == "present" and operation == "update" and self.MODULE_NAME in self._FLAT_RESULT_CHECK_MODE_UPDATE_MODULES.get(service, ()):
+                        if resource_id is not None:
+                            result["id"] = resource_id
                 return result
 
             # ---- execute ---------------------------------------------------
@@ -1676,20 +2043,23 @@ class BaseResourceActionPlugin(ActionBase):
 
             # ---- build clean result ----------------------------------------
             validated_output, extra_flat = self._format_resource_output(manager_result, argspec)
+            compat_flat = self._flat_result_compat_fields({**manager_result, **validated_output, **extra_flat}, operation)
+            if operation in {"create", "update"} and self.MODULE_NAME in self._FLAT_RESULT_GATEWAY_WRITE_MODULES:
+                # Copy the returned resource fields, excluding connection options and
+                # input-only values such as Controller organization settings.
+                input_only = self._AUTH_PARAMS | self._WRITE_ONLY_FIELDS
+                compat_flat.update({key: value for key, value in validated_output.items() if key not in input_only})
+                compat_flat.update(extra_flat)
 
             result.update(
                 {
                     "changed": manager_result.get("changed", False),
                     "failed": False,
                     # ----------------------------------------------------------------
-                    # Nested resource dict — argspec fields only, round-trip safe.
-                    # Use result.<module_name>.<field> in new playbooks.
+                    # Use result.<module_name>.<field> to read resource values.
                     # ----------------------------------------------------------------
-                    self.MODULE_NAME: validated_output,
-                    # Flat top-level keys kept for backward compatibility with
-                    # playbooks written against <=2.6.
-                    **validated_output,
-                    **extra_flat,
+                    self.MODULE_NAME: self._format_nested_resource_output(validated_output, manager_result),
+                    **compat_flat,
                 }
             )
 

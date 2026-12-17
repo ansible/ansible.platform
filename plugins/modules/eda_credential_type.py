@@ -147,6 +147,10 @@ eda_credential_type:
   description: >
     The credential type resource as it exists after the operation.
     Contains only the fields accepted as module input (argspec fields) plus C(id).
+
+    Flat top-level aliases for this resource are deprecated in collection
+    version 2026.12. Use the nested resource fields instead. Flat aliases
+    will be removed in the next major collection series.
   returned: when state is present or test
   type: dict
   contains:

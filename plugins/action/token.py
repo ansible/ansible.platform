@@ -155,17 +155,14 @@ class ActionModule(BaseResourceActionPlugin):
                     "url": manager_result.get("url"),
                 }
 
-                # Flat top-level keys kept for backward compatibility with
-                # playbooks written against <=2.6.
-                _flat_strip = {"state", "changed", "failed"}
-                flat_keys = {k: v for k, v in manager_result.items() if k not in _flat_strip}
-
+                # Preserve the shipped scalar token and flat metadata during deprecation.
+                # The aap_token fact is the structured result for playbooks.
+                flat_fields = {key: value for key, value in manager_result.items() if key not in {"state", "changed", "failed"}}
                 result.update(
                     {
                         "changed": True,
                         "failed": False,
-                        self.MODULE_NAME: manager_result,
-                        **flat_keys,
+                        **flat_fields,
                         "ansible_facts": {"aap_token": aap_token},
                         "_ansible_facts_cacheable": False,
                     }

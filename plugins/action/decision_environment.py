@@ -23,7 +23,7 @@ class ActionModule(BaseResourceActionPlugin):
 
     _REFERENCE_FIELDS = (
         ("credential", "eda-credentials", "eda"),
-        ("organization_name", "organizations", "gateway"),
+        ("organization_name", "organizations", "eda"),
     )
 
     def _should_update(self, desired_data: dict, current_data: dict) -> bool:

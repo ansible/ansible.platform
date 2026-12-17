@@ -122,7 +122,7 @@
       ansible.builtin.assert:
         that:
           - recreate_authenticator_map_1 is not changed
-          - recreate_authenticator_map_1.id == authenticator_map_1.id
+          - recreate_authenticator_map_1.authenticator_map.id == authenticator_map_1.authenticator_map.id
 
     - name: Create authenticator map 2
       ansible.platform.authenticator_map:
