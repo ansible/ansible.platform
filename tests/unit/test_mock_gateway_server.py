@@ -30,6 +30,22 @@ class TestMockControllerJobTemplateOrganizationFilter(unittest.TestCase):
         self.assertEqual(result["count"], 1)
         self.assertEqual(result["results"][0]["project"], project["id"])
 
+    def test_project_organization_overrides_inconsistent_template_organization(self):
+        store = Store()
+        store._init_resources()
+        store.seed_defaults()
+        project_store = store.resource("controller", "projects")
+        job_template_store = store.resource("controller", "job_templates")
+        project = project_store.create("2", {"name": "Other Project", "organization": 2})
+        template = job_template_store.create("2", {"name": "Shared Template", "project": project["id"], "organization": 1})
+
+        result = store.list_controller_job_templates({"name": "Shared Template", "organization": "2"})
+        mismatched_organization = store.list_controller_job_templates({"name": "Shared Template", "organization": "1"})
+
+        self.assertEqual(result["count"], 1)
+        self.assertEqual(result["results"][0]["id"], template["id"])
+        self.assertEqual(mismatched_organization["count"], 0)
+
     def test_unscoped_list_keeps_same_named_templates_ambiguous(self):
         store = Store()
         store._init_resources()

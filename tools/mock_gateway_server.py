@@ -422,7 +422,7 @@ class Store:
         return self._resources.get((service, name))
 
     def list_controller_job_templates(self, filters: Dict[str, str]) -> Dict[str, Any]:
-        """Filter job templates by their organization's related project or inventory."""
+        """Filter job templates by their project's organization."""
         self.seed_defaults()
         job_templates = self.resource("controller", "job_templates")
         if job_templates is None:
@@ -434,23 +434,18 @@ class Store:
         if organization_id is None:
             return result
 
-        related_stores = (
-            ("project", self.resource("controller", "projects")),
-            ("inventory", self.resource("controller", "inventories")),
-        )
+        project_store = self.resource("controller", "projects")
         matches = []
         for job_template in result["results"]:
             actual_organization = job_template.get("organization")
-            for related_field, related_store in related_stores:
-                related_id = job_template.get(related_field)
-                if actual_organization is not None or related_id is None or related_store is None:
-                    continue
+            project_id = job_template.get("project")
+            if project_id is not None and project_store is not None:
                 try:
-                    actual_organization = related_store.get(int(related_id)).get("organization")
+                    # Controller's organization is read-only and derived from
+                    # the project whenever one is assigned.
+                    actual_organization = project_store.get(int(project_id)).get("organization")
                 except (KeyError, TypeError, ValueError):
-                    continue
-                if actual_organization is not None:
-                    break
+                    pass
             if str(actual_organization) == str(organization_id):
                 matches.append(job_template)
 
