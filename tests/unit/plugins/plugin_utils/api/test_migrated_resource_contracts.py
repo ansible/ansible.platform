@@ -287,11 +287,12 @@ def test_job_template_exists_only_resolves_lookup_fields(client_mode):
 
 
 @pytest.mark.parametrize("client_mode", ["direct", "persistent"])
-def test_job_template_copy_uses_destination_scope_and_updates_the_copied_id(client_mode):
+@pytest.mark.parametrize("project", ["222", "Deployment project"])
+def test_job_template_copy_updates_to_a_same_named_project_in_another_organization(client_mode, project):
     client = _client(client_mode)
     endpoint = "/api/controller/v2/job_templates/"
-    unrelated_template = {"id": 41, "name": "Deploy", "organization": 10}
-    copied_template = {"id": 42, "name": "Deploy", "organization": 10}
+    unrelated_template = {"id": 41, "name": "Deploy", "organization": 30}
+    copied_template = {"id": 42, "name": "Deploy", "organization": 10, "project": 111}
     updated_template = {**copied_template, "organization": 20, "project": 222}
     writes = []
 
@@ -303,15 +304,20 @@ def test_job_template_copy_uses_destination_scope_and_updates_the_copied_id(clie
         if (method, request.path) == ("POST", f"{endpoint}18/copy/"):
             body = copied_template
         elif (method, request.path) == ("PATCH", f"{endpoint}42/"):
+            assert kwargs["json"]["project"] == 222
             body = updated_template
-        elif request.path.rstrip("/") == endpoint.rstrip("/") and method == "GET":
+        elif method == "GET" and (request.path == "/api/controller/v2/projects/" or request.path.rstrip("/") == endpoint.rstrip("/")):
             query = parse_qs(request.query)
             query.update({key: [str(value)] for key, value in (kwargs.get("params") or {}).items()})
-            matches = [] if query.get("organization") == ["20"] else [unrelated_template]
+            if request.path == "/api/controller/v2/projects/":
+                assert query == {"name": [project], "organization": ["20"]}
+                matches = [{"id": 222, "name": project}]
+            else:
+                matches = [] if query.get("organization") == ["20"] else [unrelated_template]
             body = {"count": len(matches), "results": matches}
         elif (method, request.path) == ("GET", f"{endpoint}42/"):
             body = copied_template
-        elif (method, request.path) == ("GET", "/api/controller/v2/projects/222/"):
+        elif method == "GET" and request.path in {"/api/controller/v2/projects/111/", "/api/controller/v2/projects/222/"}:
             body = {"name": "Deployment project"}
         else:
             pytest.fail(f"Unexpected request: {method} {url}")
@@ -320,10 +326,22 @@ def test_job_template_copy_uses_destination_scope_and_updates_the_copied_id(clie
     client._make_request.side_effect = respond
     client.session.post.side_effect = lambda url, **kwargs: respond("POST", url, **kwargs)
 
-    result = _run_job_template(client, client_mode, {"name": "Deploy", "organization": "20", "project": "222", "copy_from": "18"})
+    result = _run_job_template(client, client_mode, {"name": "Deploy", "organization": "20", "project": project, "copy_from": "18"})
 
     assert writes == [("POST", f"{endpoint}18/copy/"), ("PATCH", f"{endpoint}42/")]
     assert (result["changed"], result["failed"], result["job_template"]["id"]) == (True, False, 42)
+
+
+@pytest.mark.parametrize("client_mode", ["direct", "persistent"])
+def test_job_template_copy_reuses_an_existing_destination_with_a_numeric_name(client_mode):
+    client = _client(client_mode)
+    template = {"id": 90, "name": "42", "organization": 20}
+    client._make_request.side_effect = [_response({"count": 1, "results": [template]}, direct=client_mode == "direct")]
+
+    result = _run_job_template(client, client_mode, {"name": "42", "organization": "20", "copy_from": "18"})
+
+    client._make_request.assert_called_once()
+    assert (result["changed"], result["failed"], result["job_template"]["id"]) == (False, False, 90)
 
 
 def _update_responder(client_mode: str, current: dict, patch_response: dict | None = None, patch_error: APIError | None = None):

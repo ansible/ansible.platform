@@ -94,6 +94,16 @@ def resolve_inventory_id(manager: Any, inventory: str | int, organization: str |
     return manager.lookup_resource_id("inventories", "name", inventory, **lookup_kwargs)
 
 
+def resolve_project_id(manager: Any, project: str | int, organization: str | int | None = None, *, service: str = "controller") -> int | None:
+    """Resolve a project reference in its effective organization scope."""
+    if str(project).isdigit():
+        return int(project)
+    lookup_kwargs: Dict[str, Any] = {"service": service}
+    if organization is not None:
+        lookup_kwargs["extra_query_params"] = {"organization": resolve_job_template_organization(manager, organization)}
+    return manager.lookup_resource_id("projects", "name", project, **lookup_kwargs)
+
+
 @dataclass
 class APIJobTemplate_v2(BaseTransformMixin):
     """API v2 representation of a controller job template."""
@@ -165,9 +175,9 @@ class JobTemplateTransformMixin_v2(BaseTransformMixin):
 
     @classmethod
     def get_idempotency_value_from_current_data(cls, field, current_data, context):
-        """Compare the stored inventory ID with the ID sent in the request."""
-        if field == "inventory":
-            return current_data.get("inventory_id")
+        """Compare stored relationship IDs with the IDs sent in the request."""
+        if field in {"inventory", "project"}:
+            return current_data.get(f"{field}_id")
         return current_data.get(field)
 
     @classmethod
@@ -234,15 +244,9 @@ class JobTemplateTransformMixin_v2(BaseTransformMixin):
         if webhook_credential is not None:
             api_data["webhook_credential"] = manager.lookup_resource_id("credentials", "name", webhook_credential, **lookup_kwargs)
 
-        # project: Controller organization scope disambiguates
-        # between same-named projects in different orgs, matching the legacy awx_collection
-        # job_template module's get_one(..., data={"organization": organization_id}) lookup.
         project = getattr(ansible_instance, "project", None)
         if project is not None:
-            if str(project).isdigit():
-                api_data["project"] = int(project)
-            else:
-                api_data["project"] = manager.lookup_resource_id("projects", "name", project, **lookup_kwargs)
+            api_data["project"] = resolve_project_id(manager, project, organization_id, service=service)
 
         # Read-only fields from API (for building URL in execute).
         for field in ("id", "created", "modified", "url"):

@@ -276,7 +276,7 @@ class TestCopyFrom(unittest.TestCase):
     def test_copy_from_calls_copy_resource_before_crud(self):
         action = _action({"name": "Ping copy", "copy_from": "Ping", "state": "present"})
         manager = MagicMock()
-        manager.execute.side_effect = ValueError("not found")
+        manager.execute.side_effect = [ValueError("not found"), {"id": 9, "name": "Ping copy"}]
         manager.copy_resource.return_value = {"id": 9}
 
         with patch.object(ActionBase, "run", return_value={}):
