@@ -29,7 +29,7 @@ tests_to_ignore = [
     "setup_controller",
     "setup_eda",
     "users_examples_test",
-    "backward_compat_26_test",
+    "flat_result_contract_test",
     "ssl_env_forwarding_test",
     "vault_credentials_test",
 ]

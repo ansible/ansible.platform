@@ -55,8 +55,8 @@ def _run_feature_flag(action, manager):
         return action.run()
 
 
-def test_exists_returns_api_read_only_metadata_nested_and_keeps_flat_compatibility():
-    """Expose Gateway metadata in result.feature_flag and keep legacy flat keys stable."""
+def test_exists_returns_api_read_only_metadata_nested():
+    """Expose the feature flag in the nested read result."""
     action, manager = _make_feature_flag_action({"name": FEATURE_FLAG_API_DATA["name"], "state": "exists"})
     manager.execute.return_value = _feature_flag_result_from_api(FEATURE_FLAG_API_DATA)
 
@@ -66,8 +66,7 @@ def test_exists_returns_api_read_only_metadata_nested_and_keeps_flat_compatibili
     assert result["exists"] and not result["changed"]
     assert result["feature_flag"] == FEATURE_FLAG_API_DATA
     assert result["feature_flag"]["state"] is False
-    assert {key: result[key] for key in FEATURE_FLAG_ALIASES} == FEATURE_FLAG_ALIASES
-    assert not any(key in result for key in FEATURE_FLAG_METADATA)
+    assert not (FEATURE_FLAG_API_DATA.keys() & result.keys())
 
 
 def test_present_noop_returns_api_read_only_metadata():
@@ -81,6 +80,7 @@ def test_present_noop_returns_api_read_only_metadata():
     assert not result["changed"]
     assert result["feature_flag"]["state"] is False
     assert {key: result["feature_flag"][key] for key in FEATURE_FLAG_METADATA} == FEATURE_FLAG_METADATA
+    assert not (FEATURE_FLAG_ALIASES.keys() & result.keys())
     assert [call.kwargs["operation"] for call in manager.execute.call_args_list] == ["find"]
 
 
@@ -98,6 +98,8 @@ def test_successful_patch_returns_api_read_only_metadata():
     assert not result["failed"]
     assert result["changed"]
     assert result["feature_flag"] == updated_api_data
+    assert {key: result[key] for key in FEATURE_FLAG_ALIASES} == {key: updated_api_data[key] for key in FEATURE_FLAG_ALIASES}
+    assert not (FEATURE_FLAG_METADATA.keys() & result.keys())
     assert [call.kwargs["operation"] for call in manager.execute.call_args_list] == ["find", "update"]
 
 
