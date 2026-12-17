@@ -80,6 +80,63 @@ class TestBuildEndpointRequest(unittest.TestCase):
         self.assertEqual(path, "/api/controller/v2/workflow_job_templates/")
         self.assertEqual(payload, {})
 
+    def test_clearable_fields_keeps_only_declared_empty_strings(self):
+        operation = EndpointOperation(
+            path="/api/controller/v2/workflow_job_templates/{id}/",
+            method="PATCH",
+            fields=["description", "name", "scm_branch", "limit"],
+            path_params=["id"],
+            clearable_string_fields={"description", "scm_branch", "limit"},
+        )
+        context = TransformContext(manager=None, session=None, cache={}, api_version="2", service="controller", operation="update")
+
+        path, payload = build_endpoint_request(
+            operation,
+            {"id": 3, "description": "", "name": "", "scm_branch": "", "limit": ""},
+            context,
+            omit_empty_strings=True,
+        )
+
+        self.assertEqual(payload, {"description": "", "scm_branch": "", "limit": ""})
+
+    def test_empty_clearable_set_omits_all_empty_strings_on_update(self):
+        operation = EndpointOperation(
+            path="/api/gateway/v1/http_ports/{id}/",
+            method="PATCH",
+            fields=["name", "number"],
+            path_params=["id"],
+            clearable_string_fields=set(),
+        )
+        context = TransformContext(manager=None, session=None, cache={}, api_version="1", service="gateway", operation="update")
+
+        path, payload = build_endpoint_request(
+            operation,
+            {"id": 5, "name": "", "number": 443},
+            context,
+            omit_empty_strings=True,
+        )
+
+        self.assertEqual(payload, {"number": 443})
+
+    def test_no_clearable_declaration_keeps_all_empty_strings_on_update(self):
+        """Backward compatibility: operations without clearable_string_fields keep all empty strings."""
+        operation = EndpointOperation(
+            path="/api/gateway/v1/resources/{id}/",
+            method="PATCH",
+            fields=["name", "description"],
+            path_params=["id"],
+        )
+        context = TransformContext(manager=None, session=None, cache={}, api_version="1", service="gateway", operation="update")
+
+        path, payload = build_endpoint_request(
+            operation,
+            {"id": 1, "name": "", "description": ""},
+            context,
+            omit_empty_strings=True,
+        )
+
+        self.assertEqual(payload, {"name": "", "description": ""})
+
 
 if __name__ == "__main__":
     unittest.main()
