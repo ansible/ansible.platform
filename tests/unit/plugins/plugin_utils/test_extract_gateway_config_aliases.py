@@ -329,3 +329,23 @@ def test_explicit_credentials_require_complete_pair():
         environment={"AAP_HOSTNAME": "https://gw.example"},
     )
     assert cfg.oauth_token == "fallback-token"
+
+
+@pytest.mark.parametrize(
+    ("task_args", "host_vars"),
+    [
+        ({"aap_username": "writer"}, {"aap_token": {"token": "read-only"}}),
+        ({}, {"aap_username": "writer", "aap_token": {"token": "read-only"}}),
+    ],
+)
+def test_environment_password_completes_explicit_username_before_token_fact_fallback(task_args, host_vars):
+    """A resolved credential pair must prevent a token fact from overriding it."""
+    cfg = extract_gateway_config(
+        task_args=task_args,
+        host_vars=host_vars,
+        environment={"AAP_HOSTNAME": "https://gw.example", "AAP_PASSWORD": "secret"},
+    )
+
+    assert cfg.username == "writer"
+    assert cfg.password == "secret"
+    assert cfg.oauth_token is None

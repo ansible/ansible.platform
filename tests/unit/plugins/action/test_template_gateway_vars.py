@@ -5,6 +5,8 @@
 
 from unittest.mock import MagicMock
 
+from ansible.parsing.dataloader import DataLoader
+from ansible.template import Templar
 from ansible_collections.ansible.platform.plugins.action.base_action import BaseResourceActionPlugin
 
 
@@ -62,3 +64,23 @@ def test_template_failure_emits_warning():
 
     assert result["aap_hostname"] == "{{ broken }}"
     action._display.warning.assert_called_once()
+
+
+def test_delegated_gateway_template_uses_and_restores_delegated_variables():
+    action = BaseResourceActionPlugin.__new__(BaseResourceActionPlugin)
+    action._templar = Templar(
+        loader=DataLoader(),
+        variables={"gateway_endpoint": "https://gateway-a.example"},
+    )
+    action._display = MagicMock()
+    original_variables = action._templar.available_variables
+    delegated_variables = {"gateway_endpoint": "https://gateway-b.example"}
+
+    result = action._template_gateway_task_vars(
+        {"aap_hostname": "{{ gateway_endpoint }}"},
+        template_vars=delegated_variables,
+    )
+
+    assert result["aap_hostname"] == "https://gateway-b.example"
+    assert action._templar.available_variables is original_variables
+    assert action._templar.template("{{ gateway_endpoint }}") == "https://gateway-a.example"

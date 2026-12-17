@@ -61,6 +61,35 @@ from ansible_collections.ansible.platform.plugins.plugin_utils.platform.types im
 # ---------------------------------------------------------------------------
 display = Display()
 
+_GATEWAY_CONNECTION_VAR_NAMES = frozenset(
+    {
+        "aap_hostname",
+        "gateway_hostname",
+        "gateway_url",
+        "aap_username",
+        "gateway_username",
+        "aap_password",
+        "gateway_password",
+        "aap_token",
+        "gateway_token",
+        "aap_validate_certs",
+        "gateway_validate_certs",
+        "validate_certs",
+        "aap_ca_bundle",
+        "gateway_ca_bundle",
+        "ansible_platform_ca_bundle",
+        "aap_request_timeout",
+        "gateway_request_timeout",
+        "request_timeout",
+        "aap_max_retries",
+        "max_retries",
+        "aap_retry_backoff_factor",
+        "retry_backoff_factor",
+        "persistent_manager_idle_timeout",
+        "platform_connection_mode",
+    }
+)
+
 
 class ValidatedActionInput(NamedTuple):
     """Argument specification, validated parameters, and validation warnings."""
@@ -665,53 +694,49 @@ class BaseResourceActionPlugin(ActionBase):
             explicit_items.append({key: validated_item[key] for key in supplied_fields})
         return explicit_items
 
-    def _effective_gateway_task_vars(self, task_vars: dict) -> dict:
-        """Use delegated-host variables when a task targets another host."""
+    def _delegated_gateway_vars(self, task_vars: dict) -> Optional[dict]:
+        """Return the delegated host's variable mapping when delegation is active."""
         delegate_to = getattr(self._task, "delegate_to", None)
         if not isinstance(delegate_to, str) or not delegate_to:
+            return None
+
+        delegated_vars_by_host = task_vars.get("ansible_delegated_vars")
+        if not isinstance(delegated_vars_by_host, dict):
+            return None
+
+        delegated_vars = delegated_vars_by_host.get(delegate_to)
+        return delegated_vars if isinstance(delegated_vars, dict) else None
+
+    def _effective_gateway_task_vars(self, task_vars: dict) -> dict:
+        """Use delegated-host variables without inheriting the original host's Gateway settings."""
+        delegated_vars = self._delegated_gateway_vars(task_vars)
+        if delegated_vars is None:
             return task_vars
 
-        delegated_vars = task_vars.get("ansible_delegated_vars", {}).get(delegate_to, {})
-        if not isinstance(delegated_vars, dict):
-            return task_vars
-
-        effective = dict(task_vars)
+        # Remove all Gateway aliases first so an original-host alias cannot outrank
+        # a different alias supplied by the delegated host (or leak credentials).
+        effective = {key: value for key, value in task_vars.items() if key not in _GATEWAY_CONNECTION_VAR_NAMES}
         effective.update(delegated_vars)
-        effective["inventory_hostname"] = delegate_to
+        effective["inventory_hostname"] = getattr(self._task, "delegate_to")
         return effective
 
-    def _template_gateway_task_vars(self, task_vars: dict) -> dict:
-        """Template connection variables read from inventory/play variables."""
+    def _template_gateway_task_vars(self, task_vars: dict, *, template_vars: Optional[dict] = None) -> dict:
+        """Template Gateway settings, optionally against delegated-host variables."""
         effective = dict(task_vars)
-        connection_keys = {
-            "aap_hostname",
-            "gateway_hostname",
-            "gateway_url",
-            "aap_username",
-            "gateway_username",
-            "aap_password",
-            "gateway_password",
-            "aap_token",
-            "gateway_token",
-            "aap_validate_certs",
-            "gateway_validate_certs",
-            "validate_certs",
-            "aap_ca_bundle",
-            "gateway_ca_bundle",
-            "ansible_platform_ca_bundle",
-            "aap_request_timeout",
-            "gateway_request_timeout",
-            "request_timeout",
-            "aap_max_retries",
-            "max_retries",
-            "aap_retry_backoff_factor",
-            "retry_backoff_factor",
-        }
-        for key in connection_keys.intersection(effective):
-            try:
-                effective[key] = self._templar.template(effective[key])
-            except Exception as error:
-                self._display.warning(f"Could not template connection variable {key}: {error}")
+        original_available_variables = None
+        try:
+            if template_vars is not None:
+                original_available_variables = self._templar.available_variables
+                self._templar.available_variables = template_vars
+
+            for key in _GATEWAY_CONNECTION_VAR_NAMES.intersection(effective):
+                try:
+                    effective[key] = self._templar.template(effective[key])
+                except Exception as error:
+                    self._display.warning(f"Could not template connection variable {key}: {error}")
+        finally:
+            if template_vars is not None:
+                self._templar.available_variables = original_available_variables
         return effective
 
     def _get_or_spawn_manager(self, task_vars: dict) -> Tuple[Union["DirectHTTPClient", "ManagerRPCClient"], Optional[Dict[str, Any]]]:
@@ -748,7 +773,8 @@ class BaseResourceActionPlugin(ActionBase):
         from ansible_collections.ansible.platform.plugins.plugin_utils.platform.config import extract_gateway_config
 
         # Ansible keeps the original host in task_vars for delegated tasks.
-        # Connection settings must come from the delegated host instead.
+        # Connection settings and their templates must come from the delegated host.
+        delegated_gateway_vars = self._delegated_gateway_vars(task_vars)
         effective_task_vars = self._effective_gateway_task_vars(task_vars)
 
         # Collect task-level environment vars (e.g. SSL_CERT_FILE, REQUESTS_CA_BUNDLE, proxy
@@ -766,7 +792,7 @@ class BaseResourceActionPlugin(ActionBase):
         if task_env:
             self._display.vvvv(f"Forwarding {len(task_env)} task-level env var(s) to manager: {list(task_env.keys())}")
 
-        templated_task_vars = self._template_gateway_task_vars(effective_task_vars)
+        templated_task_vars = self._template_gateway_task_vars(effective_task_vars, template_vars=delegated_gateway_vars)
         gateway_config = extract_gateway_config(task_args=self._task.args, host_vars=templated_task_vars, environment=ChainMap(task_env, os.environ))
 
         # DISPATCHER: Delegate to connection plugin's get_client() when available;
