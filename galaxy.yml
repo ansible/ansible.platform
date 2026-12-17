@@ -21,6 +21,9 @@ issues: https://access.redhat.com/support/
 
 build_ignore:
   - tests/output
+  - tests/integration/integration_config.yml
+  - .env
+  - .venv*
   - .ruff_cache
   - .venv
   - .ansible
