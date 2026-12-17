@@ -38,6 +38,7 @@ from ansible_collections.ansible.platform.plugins.plugin_utils.manager.rpc_clien
 from ansible_collections.ansible.platform.plugins.plugin_utils.platform.direct_client import DirectHTTPClient
 from ansible_collections.ansible.platform.plugins.plugin_utils.platform.exceptions import ResourceNotFoundError
 from ansible_collections.ansible.platform.plugins.plugin_utils.platform.idempotency import canonical_json_object
+from ansible_collections.ansible.platform.plugins.plugin_utils.platform.types import should_omit_empty_update_string
 
 # ---------------------------------------------------------------------------
 # Logging strategy for action plugins
@@ -267,6 +268,10 @@ class BaseResourceActionPlugin(ActionBase):
 
     # Fields whose API transforms already clear an omitted value to an empty string.
     _ENFORCED_EMPTY_STRING_FIELDS: frozenset[str] = frozenset()
+
+    # Explicit empty strings that the resource API accepts as clears during updates.
+    # None preserves legacy comparison behavior; an explicit set omits other empty strings.
+    _CLEARABLE_STRING_FIELDS: Optional[frozenset[str]] = None
 
     # Fields whose API update hook clears an omitted value to null.
     _ENFORCED_NULL_FIELDS: frozenset[str] = frozenset()
@@ -1316,6 +1321,8 @@ class BaseResourceActionPlugin(ActionBase):
                 # Field not returned by API — cannot compare, assume no change
                 continue
             current_val = current_data[key]
+            if should_omit_empty_update_string(key, desired_val, self._CLEARABLE_STRING_FIELDS):
+                continue
             if key in self._NULLABLE_FK_FIELDS and desired_val == "":
                 if current_val not in (None, ""):
                     return True
@@ -1324,6 +1331,7 @@ class BaseResourceActionPlugin(ActionBase):
                 key not in self._MUTABLE_FK_FIELDS
                 and isinstance(desired_val, str)
                 and not desired_val.isdigit()
+                and not (desired_val == "" and self._CLEARABLE_STRING_FIELDS is not None and key in self._CLEARABLE_STRING_FIELDS)
                 and (isinstance(current_val, str) and current_val.isdigit())
             ):
                 continue

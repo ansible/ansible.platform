@@ -6,7 +6,7 @@ the framework.
 
 from dataclasses import asdict, dataclass, is_dataclass
 from dataclasses import field as dataclass_field
-from typing import TYPE_CHECKING, Any, Dict, FrozenSet, List, Optional, Set
+from typing import TYPE_CHECKING, AbstractSet, Any, Dict, FrozenSet, List, Optional, Set
 
 if TYPE_CHECKING:
     from requests import Session
@@ -33,6 +33,7 @@ class EndpointOperation:
         order: Execution order (lower runs first)
         required_fields: Update fields that must be included even when not explicitly set
         sensitive_payload: Suppress raw request or response details in error diagnostics.
+        clearable_string_fields: Update fields that accept an empty string, or None to preserve all empty strings.
 
     Examples:
         >>> # Main create operation
@@ -64,6 +65,7 @@ class EndpointOperation:
     flatten_body: bool = False  # If True, send dict field value as the body directly (for singletons)
     required_fields: Set[str] = dataclass_field(default_factory=set)
     sensitive_payload: bool = False
+    clearable_string_fields: Optional[AbstractSet[str]] = None
 
 
 @dataclass
@@ -117,6 +119,11 @@ class TransformContext:
     check_mode: bool = False
 
 
+def should_omit_empty_update_string(field: str, value: Any, clearable_string_fields: Optional[AbstractSet[str]]) -> bool:
+    """Return whether an update should omit this field's empty string."""
+    return value == "" and clearable_string_fields is not None and field not in clearable_string_fields
+
+
 def build_endpoint_request(
     operation: EndpointOperation,
     api_data: Any,
@@ -139,8 +146,8 @@ def build_endpoint_request(
         path_values: Optional values from prior operations. These override
             values on ``api_data`` when resolving path parameters.
         fields_to_null: Fields that must be sent as explicit nulls.
-        omit_empty_strings: Omit empty strings outside updates. Explicit update
-            values, including empty strings, are retained.
+        omit_empty_strings: Omit empty strings outside updates. In updates,
+            omit them only for fields excluded by an explicit clearability policy.
 
     Returns:
         A tuple of the resolved endpoint path and request body.
@@ -180,8 +187,9 @@ def build_endpoint_request(
             ):
                 request_data[field] = None
             continue
-        if omit_empty_strings and value == "" and operation_name != "update":
-            continue
+        if omit_empty_strings and value == "":
+            if operation_name != "update" or should_omit_empty_update_string(field, value, operation.clearable_string_fields):
+                continue
         request_data[field] = value
 
     if operation.flatten_body and len(request_data) == 1:

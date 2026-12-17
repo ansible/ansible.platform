@@ -9,7 +9,7 @@ from ansible_collections.ansible.platform.plugins.action.base_action import Base
 from ansible_collections.ansible.platform.plugins.plugin_utils.ansible_models.workflow_job_template import (
     AnsibleWorkflowJobTemplate,
 )
-from ansible_collections.ansible.platform.plugins.plugin_utils.api.controller.v2.workflow_job_template import BASE_PATH
+from ansible_collections.ansible.platform.plugins.plugin_utils.api.controller.v2.workflow_job_template import BASE_PATH, CLEARABLE_STRING_FIELDS
 from ansible_collections.ansible.platform.plugins.plugin_utils.api.controller.v2.workflow_job_template_node import (
     BASE_PATH as NODE_BASE_PATH,
 )
@@ -29,6 +29,7 @@ _SERVICE = "controller"
 class ActionModule(BaseResourceActionPlugin):
     MODULE_NAME = "workflow_job_template"
     MODEL_CLASS = AnsibleWorkflowJobTemplate
+    _CLEARABLE_STRING_FIELDS = CLEARABLE_STRING_FIELDS
     LOOKUP_FIELD = "name"
 
     _WRITE_ONLY_FIELDS = frozenset(
