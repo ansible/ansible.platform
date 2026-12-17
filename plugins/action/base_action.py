@@ -461,6 +461,21 @@ class BaseResourceActionPlugin(ActionBase):
         """
         return manager.execute(operation="find", module_name=self.MODULE_NAME, ansible_data=resource_data)
 
+    def _rename_lookup_data(self, resource_data: dict, new_name: str) -> dict:
+        """Use the literal rename target as the lookup value within the current scope.
+
+        Args:
+            resource_data: Validated resource fields and lookup scope.
+            new_name: Requested name of the rename target.
+
+        Returns:
+            dict: Data for finding the target by name.
+        """
+        lookup_data = {**resource_data, self.LOOKUP_FIELD: new_name, "_platform_find_by_name": True}
+        lookup_data.pop("new_name", None)
+        lookup_data.pop("id", None)
+        return lookup_data
+
     def _build_ansible_data(self, resource: Any, validated_params: dict, operation: str) -> dict:
         """Build the ansible_data dict that is sent to manager.execute().
 
@@ -1425,6 +1440,21 @@ class BaseResourceActionPlugin(ActionBase):
         extra_flat = {k: manager_result[k] for k in flat_extra_fields if k in manager_result and manager_result[k] is not None}
         return validated_output, extra_flat
 
+    @staticmethod
+    def _format_nested_resource_output(validated_output: dict, manager_result: dict) -> dict:
+        """Build the nested resource result from the formatted API data.
+
+        Subclasses can include documented read-only fields in this result.
+
+        Args:
+            validated_output: The fields already formatted for this resource.
+            manager_result: The original resource data from the manager.
+
+        Returns:
+            dict: The nested resource result.
+        """
+        return validated_output
+
     def run(self, tmp: object = None, task_vars: Optional[dict] = None) -> dict:
         """
         Standard run() for resource action plugins.
@@ -1489,7 +1519,7 @@ class BaseResourceActionPlugin(ActionBase):
                         "changed": False,
                         "failed": False,
                         "exists": exists,
-                        self.MODULE_NAME: flat_fields,
+                        self.MODULE_NAME: self._format_nested_resource_output(flat_fields, find_result) if exists else {},
                         "id": flat_fields.get("id") if exists else None,
                     }
                 )
@@ -1517,15 +1547,17 @@ class BaseResourceActionPlugin(ActionBase):
                     rename_target = validated_params.get("new_name")
                     current_name = resource_data.get(self.LOOKUP_FIELD)
                     if rename_target and str(rename_target) != str(current_name):
-                        alternate_data = dict(resource_data)
-                        alternate_data[self.LOOKUP_FIELD] = rename_target
+                        alternate_data = self._rename_lookup_data(resource_data, rename_target)
                         try:
                             find_result = self._find_existing_resource(manager, alternate_data)
                         except Exception as exc:
                             if not self._is_resource_not_found(exc):
                                 raise
                         if find_result and find_result.get("id"):
-                            resource_data[self.LOOKUP_FIELD] = rename_target
+                            lookup_val = find_result.get(self.LOOKUP_FIELD)
+                            if lookup_val != rename_target:
+                                raise AnsibleError(f"Could not verify the rename target {rename_target!r}")
+                            resource_data[self.LOOKUP_FIELD] = lookup_val
 
                 if find_result and find_result.get("id"):
                     desired_update = {key: value for key, value in resource_data.items() if key not in omitted_defaults}
@@ -1538,7 +1570,7 @@ class BaseResourceActionPlugin(ActionBase):
                                 **extra_flat,
                                 "changed": False,
                                 "failed": False,
-                                self.MODULE_NAME: flat_fields,
+                                self.MODULE_NAME: self._format_nested_resource_output(flat_fields, find_result),
                                 "id": find_result.get("id"),
                             }
                         )
@@ -1614,7 +1646,7 @@ class BaseResourceActionPlugin(ActionBase):
                                 **extra_flat,
                                 "changed": False,
                                 "failed": False,
-                                self.MODULE_NAME: flat_fields,
+                                self.MODULE_NAME: self._format_nested_resource_output(flat_fields, find_result),
                             }
                         )
                         return result
@@ -1716,10 +1748,9 @@ class BaseResourceActionPlugin(ActionBase):
                     "changed": manager_result.get("changed", False),
                     "failed": False,
                     # ----------------------------------------------------------------
-                    # Nested resource dict — argspec fields only, round-trip safe.
-                    # Use result.<module_name>.<field> in new playbooks.
+                    # Use result.<module_name>.<field> to read resource values.
                     # ----------------------------------------------------------------
-                    self.MODULE_NAME: validated_output,
+                    self.MODULE_NAME: self._format_nested_resource_output(validated_output, manager_result),
                     # Flat top-level keys kept for backward compatibility with
                     # playbooks written against <=2.6.
                     **validated_output,

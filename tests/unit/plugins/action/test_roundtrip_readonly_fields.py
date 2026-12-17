@@ -3,16 +3,50 @@
 
 """Regression coverage for feeding registered resource results back to modules."""
 
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
-from ansible_collections.ansible.platform.plugins.action.base_action import BaseResourceActionPlugin
+from ansible.plugins.action import ActionBase
+from ansible_collections.ansible.platform.plugins.action.team import ActionModule
 
 
-def test_read_only_id_is_removed_before_input_validation():
-    action = BaseResourceActionPlugin.__new__(BaseResourceActionPlugin)
-    action._task = MagicMock(args={"id": 42, "name": "team"})
-    action._READ_ONLY_FIELDS = frozenset({"id", "created", "modified", "url"})
+def test_team_result_can_be_fed_back_as_module_arguments():
+    registered_team = {
+        "id": 42,
+        "name": "Platform",
+        "organization": "Engineering",
+        "description": "Platform team",
+        "created": "2026-01-02T03:04:05Z",
+        "modified": "2026-01-03T03:04:05Z",
+        "url": "/api/gateway/v1/teams/42/",
+    }
+    action = ActionModule.__new__(ActionModule)
+    action._task = MagicMock(args=registered_team, check_mode=False)
+    action._task.environment = []
+    action._display = MagicMock(verbosity=0)
+    manager = MagicMock()
+    manager.execute.return_value = {
+        "id": 42,
+        "name": "Platform",
+        "organization": "Engineering",
+        "description": "Platform team",
+        "created": "2026-01-02T03:04:05Z",
+        "modified": "2026-01-03T03:04:05Z",
+        "url": "/api/gateway/v1/teams/42/",
+    }
 
-    validation_args = {key: value for key, value in action._task.args.items() if value is not None and key not in action._READ_ONLY_FIELDS}
+    with patch.object(ActionBase, "run", return_value={}), patch.object(action, "_get_or_spawn_manager", return_value=(manager, None)):
+        result = action.run(task_vars={})
 
-    assert validation_args == {"name": "team"}
+    assert result["changed"] is False
+    assert result["id"] == 42
+    assert result["team"]["id"] == 42
+    assert result["team"]["name"] == "Platform"
+    assert "created" not in result["team"]
+    assert "modified" not in result["team"]
+    assert "url" not in result["team"]
+    manager.execute.assert_called_once()
+    assert manager.execute.call_args.kwargs["operation"] == "find"
+    lookup = manager.execute.call_args.kwargs["ansible_data"]
+    assert lookup["name"] == "Platform"
+    assert lookup["organization"] == "Engineering"
+    assert not {"id", "created", "modified", "url"}.intersection(lookup)
