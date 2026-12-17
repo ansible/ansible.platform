@@ -23,7 +23,7 @@ from ansible_collections.ansible.platform.plugins.action.role_user_assignment im
 from ansible_collections.ansible.platform.plugins.plugin_utils.ansible_models.authenticator_user import AnsibleAuthenticatorUser
 from ansible_collections.ansible.platform.plugins.plugin_utils.platform.loader import DynamicClassLoader
 from ansible_collections.ansible.platform.plugins.plugin_utils.platform.registry import APIVersionRegistry
-from ansible_collections.ansible.platform.plugins.plugin_utils.platform.types import build_endpoint_request
+from ansible_collections.ansible.platform.plugins.plugin_utils.platform.types import TransformContext, build_endpoint_request
 
 
 @dataclass
@@ -184,6 +184,16 @@ class TestActionPreparation(unittest.TestCase):
         self.assertEqual(flat_extras, {})
         self.assertEqual(manager_result["client_id"], "synthetic-client-id")
 
+    def test_flat_result_compat_fields_do_not_restore_excluded_flat_extras(self):
+        action = OutputFormattingAction.__new__(OutputFormattingAction)
+        action.MODULE_NAME = "application"
+        action._task = MagicMock(args={})
+        action._EXCLUDED_RESULT_FIELDS = frozenset({"client_id"})
+
+        fields = action._flat_result_compat_fields({"id": 7, "name": "resource", "client_id": "synthetic-client-id"}, "create")
+
+        self.assertEqual(fields, {"id": 7, "name": "resource"})
+
     def test_format_resource_output_fallback_keeps_argspec_filter_and_conversions(self):
         action = OutputFormattingAction.__new__(OutputFormattingAction)
         argspec = {"argument_spec": {"name": {}, "labels": {}}}
@@ -222,11 +232,12 @@ class TestActionPreparation(unittest.TestCase):
                 result = action.run(task_vars={})
 
         self.assertFalse(result["changed"])
-        self.assertEqual(result["instance_id"], "i-abc123")
+        self.assertEqual(result["id"], 7)
+        self.assertNotIn("instance_id", result)
         self.assertEqual(result["host"]["instance_id"], "i-abc123")
 
-    def test_check_mode_delete_returns_existing_resource_id(self):
-        """A planned delete exposes the found ID without executing the delete."""
+    def test_check_mode_delete_keeps_id_in_nested_resource_only(self):
+        """A planned delete keeps the found ID nested, matching the earlier output."""
         action = ExampleAction.__new__(ExampleAction)
         action._task = MagicMock(args={"name": "resource", "state": "absent"}, check_mode=True)
         action._display = MagicMock()
@@ -249,14 +260,59 @@ class TestActionPreparation(unittest.TestCase):
             "changed": True,
             "failed": False,
             "example": {"state": "absent", "id": 42},
-            "id": 42,
         }
         self.assertEqual(result, expected_result)
         self.assertEqual([call.kwargs["operation"] for call in manager.execute.call_args_list], ["find"])
 
-    def test_exists_returns_documented_resource_fields_flat_and_nested(self):
-        """An exists lookup preserves legacy flat resource fields and the nested result."""
+    def test_check_mode_update_flat_id_follows_earlier_module_contract(self):
+        for module_name, service, expect_flat_id in (
+            ("organization", "gateway", True),
+            ("controller_credential_type", "controller", True),
+            ("instance", "controller", True),
+            ("authenticator_user", "gateway", False),
+            ("role_team_assignment", "gateway", False),
+            ("role_user_assignment", "gateway", False),
+            ("decision_environment", "eda", False),
+        ):
+            with self.subTest(module=module_name):
+                action = ExampleAction.__new__(ExampleAction)
+                action.MODULE_NAME = module_name
+                action._task = MagicMock(args={"name": "resource", "value": 4, "state": "present"}, check_mode=True)
+                action._display = MagicMock()
+                action._display.verbosity = 0
+                manager = MagicMock()
+                manager.execute.return_value = {"id": 42, "name": "resource", "value": 1}
+                prepared = {
+                    "result": {},
+                    "argspec": {"argument_spec": {"name": {}, "value": {}}},
+                    "validated_params": {"name": "resource", "value": 4, "state": "present"},
+                    "resource_data": {"name": "resource", "value": 4},
+                    "write_only_data": {},
+                    "manager": manager,
+                }
+
+                with patch.object(action, "_prepare_action", return_value=prepared):
+                    with patch.object(action, "_format_resource_output", return_value=({"id": 42, "name": "resource", "value": 1}, {})):
+                        with patch("ansible_collections.ansible.platform.plugins.action.base_action._api_version_registry") as registry:
+                            registry.return_value.get_service_for_module.return_value = service
+                            result = action.run(task_vars={})
+
+                expected_flat_id = {"id": 42} if expect_flat_id else {}
+                expected_result = {
+                    **expected_flat_id,
+                    "changed": True,
+                    "failed": False,
+                    module_name: {"name": "resource", "id": 42},
+                }
+                self.assertEqual(result, expected_result)
+                manager.execute.assert_called_once()
+                self.assertEqual(manager.execute.call_args.kwargs["operation"], "find")
+                self.assertEqual(manager.execute.call_args.kwargs["module_name"], module_name)
+
+    def test_exists_returns_only_historically_flat_id_and_nested_resource(self):
+        """An exists lookup keeps its historical flat ID and nested resource."""
         action = ExampleAction.__new__(ExampleAction)
+        action.MODULE_NAME = "controller_credential_type"
         action._task = MagicMock(args={"name": "resource", "state": "exists"}, check_mode=False)
         action._display = MagicMock()
         action._display.verbosity = 0
@@ -275,21 +331,113 @@ class TestActionPreparation(unittest.TestCase):
 
         with patch.object(action, "_prepare_action", return_value=prepared):
             with patch.object(action, "_format_resource_output", return_value=(formatted_fields, {})):
-                result = action.run(task_vars={})
+                with patch.object(APIVersionRegistry, "get_service_for_module", return_value="controller"):
+                    result = action.run(task_vars={})
 
         expected_result = {
             "id": 42,
-            "name": "resource",
-            "value": 3,
             "changed": False,
             "failed": False,
             "exists": True,
-            "example": formatted_fields,
+            "controller_credential_type": formatted_fields,
         }
         self.assertEqual(result, expected_result)
 
+    def test_exists_flat_id_is_limited_to_historical_module_contracts(self):
+        """Only modules that historically supported exists keep a flat ID."""
+        action = ExampleAction.__new__(ExampleAction)
+        action._task = MagicMock(args={})
+        result_data = {"id": 42, "name": "resource"}
+
+        for service, module_name, expected in (
+            ("gateway", "organization", {"id": 42}),
+            ("controller", "controller_credential_type", {"id": 42}),
+            ("eda", "eda_credential_input_source", {"id": 42}),
+            ("gateway", "feature_flag", {}),
+            ("gateway", "role_user_assignment", {}),
+            ("gateway", "role_team_assignment", {}),
+            ("controller", "job_launch", {}),
+            ("controller", "instance", {}),
+            ("eda", "eda_project", {}),
+        ):
+            with self.subTest(service=service, module=module_name):
+                action.MODULE_NAME = module_name
+                with patch.object(APIVersionRegistry, "get_service_for_module", return_value=service):
+                    self.assertEqual(action._flat_result_compat_fields(result_data, "find"), expected)
+
+    def test_flat_result_compat_fields_follow_source_module_and_operation(self):
+        """Only fields returned by the earlier module stay flat on each path."""
+        action = ExampleAction.__new__(ExampleAction)
+        action._task = MagicMock(args={})
+        result_data = {"id": 42, "name": "resource", "email": "a@example.com"}
+
+        action.MODULE_NAME = "controller_credential_type"
+        with patch.object(APIVersionRegistry, "get_service_for_module", return_value="controller"):
+            self.assertEqual(action._flat_result_compat_fields(result_data, "create"), {"id": 42, "name": "resource"})
+            self.assertEqual(action._flat_result_compat_fields(result_data, "update"), {"id": 42})
+            self.assertEqual(action._flat_result_compat_fields(result_data, "unchanged"), {"id": 42})
+
+        action.MODULE_NAME = "instance"
+        with patch.object(APIVersionRegistry, "get_service_for_module", return_value="controller"):
+            self.assertEqual(action._flat_result_compat_fields(result_data, "create"), {"id": 42, "name": "resource"})
+            self.assertEqual(action._flat_result_compat_fields(result_data, "find"), {})
+
+        action.MODULE_NAME = "user"
+        controller_user_result = {"id": 42, "username": "alice", "email": "a@example.com"}
+        with patch.object(APIVersionRegistry, "get_service_for_module", return_value="gateway"):
+            self.assertEqual(
+                action._flat_result_compat_fields(controller_user_result, "create"),
+                {"id": 42, "name": "alice", "username": "alice"},
+            )
+            self.assertEqual(action._flat_result_compat_fields(result_data, "unchanged"), {})
+
+        action.MODULE_NAME = "eda_credential"
+        with patch.object(APIVersionRegistry, "get_service_for_module", return_value="eda"):
+            self.assertEqual(action._flat_result_compat_fields(controller_user_result, "create"), {"id": 42})
+
+        action.MODULE_NAME = "service_key"
+        action._EXTRA_RETURN_FIELDS = frozenset({"secret"})
+        with patch.object(APIVersionRegistry, "get_service_for_module", return_value="gateway"):
+            self.assertEqual(
+                action._flat_result_compat_fields({"id": 9, "secret": "$encrypted$"}, "update"),
+                {"id": 9, "secret": "$encrypted$"},
+            )
+
+        action.MODULE_NAME = "role_team_assignment"
+        assignment_result = {"id": 52, "summary_fields": {"team": {"id": 7}}}
+        with patch.object(APIVersionRegistry, "get_service_for_module", return_value="gateway"):
+            self.assertEqual(
+                action._flat_result_compat_fields(assignment_result, "create"),
+                {"id": 52, "summary_fields": assignment_result["summary_fields"]},
+            )
+            self.assertEqual(action._flat_result_compat_fields(assignment_result, "unchanged"), {})
+
+        action.MODULE_NAME = "role_user_assignment"
+        assignment_result = {"id": 52, "summary_fields": {"user": {"id": 7}}, "object_id": 202}
+        with patch.object(APIVersionRegistry, "get_service_for_module", return_value="gateway"):
+            self.assertEqual(
+                action._flat_result_compat_fields(assignment_result, "create"),
+                {"id": 52, "summary_fields": assignment_result["summary_fields"]},
+            )
+            self.assertEqual(action._flat_result_compat_fields(assignment_result, "update"), {})
+
+        action.MODULE_NAME = "authenticator_user"
+        with patch.object(APIVersionRegistry, "get_service_for_module", return_value="gateway"):
+            self.assertEqual(
+                action._flat_result_compat_fields(assignment_result, "create"),
+                {"id": 52, "summary_fields": assignment_result["summary_fields"]},
+            )
+            self.assertEqual(action._flat_result_compat_fields(assignment_result, "update"), {})
+
+        action.MODULE_NAME = "eda_credential"
+        action._task.args = {"copy_from": "source-credential", "state": "present"}
+        with patch.object(APIVersionRegistry, "get_service_for_module", return_value="eda"):
+            self.assertEqual(action._flat_result_compat_fields(result_data, "create"), {})
+            self.assertEqual(action._flat_result_compat_fields(result_data, "update"), {})
+
     def test_run_dispatches_to_build_resource_override(self):
         action = OverrideResourceAction.__new__(OverrideResourceAction)
+        action.MODULE_NAME = "controller_credential_type"
         action._task = MagicMock()
         action._task.check_mode = False
         action._display = MagicMock()
@@ -308,7 +456,8 @@ class TestActionPreparation(unittest.TestCase):
         with patch.object(action, "_prepare_action", return_value=prepared):
             with patch.object(action, "_resolve_lookup"):
                 with patch.object(action, "_build_resource", wraps=action._build_resource) as build_resource:
-                    result = action.run(task_vars={})
+                    with patch.object(APIVersionRegistry, "get_service_for_module", return_value="controller"):
+                        result = action.run(task_vars={})
 
         build_resource.assert_called_once_with({"name": "resource", "value": 4})
         self.assertEqual(result["id"], 1)
@@ -341,7 +490,7 @@ class TestActionPreparation(unittest.TestCase):
         self.assertIn("503 Service Unavailable", result["msg"])
         manager.execute.assert_called_once_with(operation="find", module_name="example", ansible_data={"name": "resource", "value": 3})
 
-    def test_role_team_assignment_preserves_scalar_object_id_in_results(self):
+    def test_role_team_assignment_keeps_scalar_object_id_nested(self):
         action = RoleTeamAssignmentAction.__new__(RoleTeamAssignmentAction)
         action._task = MagicMock()
         action._task.args = {}
@@ -365,11 +514,10 @@ class TestActionPreparation(unittest.TestCase):
                 result = action.run(task_vars={})
 
         self.assertEqual(result["role_team_assignment"]["object_id"], 202)
-        self.assertEqual(result["object_id"], 202)
+        self.assertNotIn("object_id", result)
 
-    def test_role_user_assignment_preserves_resolved_object_id_in_results(self):
-        """The resolved object_id output field survives result-cleaning (_PRESERVE_RESULT_ID_FIELDS),
-        independent of which input (object_ids list, object_ansible_id, ...) resolved it."""
+    def test_role_user_assignment_preserves_resolved_object_id_in_nested_result(self):
+        """Keep the resolved object_id nested even when selected by object_ansible_id."""
         action = RoleUserAssignmentAction.__new__(RoleUserAssignmentAction)
         action._task = MagicMock()
         action._task.args = {}
@@ -393,7 +541,84 @@ class TestActionPreparation(unittest.TestCase):
                 result = action.run(task_vars={})
 
         self.assertEqual(result["role_user_assignment"]["object_id"], 202)
-        self.assertEqual(result["object_id"], 202)
+        self.assertNotIn("object_id", result)
+
+    def test_role_user_assignment_multi_create_uses_only_compat_flat_fields(self):
+        action = RoleUserAssignmentAction.__new__(RoleUserAssignmentAction)
+        action._task = MagicMock()
+        action._task.args = {"role_definition": "5", "user": "alice", "object_ids": [202], "state": "present"}
+        action._task.check_mode = False
+        action._display = MagicMock()
+        action._display.verbosity = 0
+        manager = MagicMock()
+        manager.execute.side_effect = [
+            ValueError("Resource with id=202 not found"),
+            {
+                "id": 52,
+                "role_definition": "5",
+                "user": "alice",
+                "object_id": 202,
+                "summary_fields": {"user": {"id": 7}},
+                "changed": True,
+            },
+        ]
+        params = {"role_definition": "5", "user": "alice", "object_ids": [202], "state": "present"}
+
+        with patch.object(ActionBase, "run", return_value={}):
+            with patch.object(action, "_validate_action_input", return_value=SimpleNamespace(validated_params=params)):
+                with patch.object(action, "_get_or_spawn_manager", return_value=(manager, None)):
+                    with patch.object(APIVersionRegistry, "get_service_for_module", return_value="gateway"):
+                        result = action.run(task_vars={})
+
+        expected_assignment = {
+            "id": 52,
+            "role_definition": "5",
+            "user": "alice",
+            "object_id": 202,
+            "summary_fields": {"user": {"id": 7}},
+        }
+        expected_result = {
+            "changed": True,
+            "failed": False,
+            "role_user_assignment": expected_assignment,
+            "id": 52,
+            "summary_fields": {"user": {"id": 7}},
+        }
+        self.assertEqual(result, expected_result)
+
+    def test_role_user_assignment_multi_existing_has_no_flat_id(self):
+        action = RoleUserAssignmentAction.__new__(RoleUserAssignmentAction)
+        action._task = MagicMock()
+        action._task.args = {"role_definition": "5", "user": "alice", "object_ids": [202], "state": "present"}
+        action._task.check_mode = False
+        action._display = MagicMock()
+        action._display.verbosity = 0
+        manager = MagicMock()
+        manager.execute.return_value = {"id": 52, "role_definition": "5", "user": "alice", "object_id": 202}
+        params = {"role_definition": "5", "user": "alice", "object_ids": [202], "state": "present"}
+
+        with patch.object(ActionBase, "run", return_value={}):
+            with patch.object(action, "_validate_action_input", return_value=SimpleNamespace(validated_params=params)):
+                with patch.object(action, "_get_or_spawn_manager", return_value=(manager, None)):
+                    with patch.object(APIVersionRegistry, "get_service_for_module", return_value="gateway"):
+                        result = action.run(task_vars={})
+
+        expected_result = {
+            "changed": False,
+            "failed": False,
+            "role_user_assignment": {
+                "id": 52,
+                "role_definition": "5",
+                "user": "alice",
+                "object_id": 202,
+            },
+        }
+        self.assertEqual(result, expected_result)
+        manager.execute.assert_called_once_with(
+            operation="find",
+            module_name="role_user_assignment",
+            ansible_data={"role_definition": "5", "user": "alice", "object_id": 202},
+        )
 
     def test_prepare_action_rejects_missing_documentation(self):
         action = self._make_action()
@@ -787,6 +1012,52 @@ def _make_resource_action(module, args=None, check_mode=False):
 
 
 @pytest.mark.parametrize(
+    "state,check_mode,lookups,changed,expected_ids",
+    [
+        pytest.param("present", False, [None], True, [11], id="create"),
+        pytest.param("present", False, [11, None], True, [11, 12], id="existing-first"),
+        pytest.param("present", False, [11], False, [11], id="already-present"),
+        pytest.param("exists", False, [11], False, [11], id="exists"),
+        pytest.param("absent", False, [11], True, [11], id="delete"),
+        pytest.param("absent", False, [None], False, [], id="already-absent"),
+        pytest.param("present", True, [None], True, [None], id="check-mode-create"),
+    ],
+)
+def test_role_team_assignment_keeps_flat_fields_from_first_assignment(state, check_mode, lookups, changed, expected_ids):
+    """Keep the shipped aliases from the first assignment with the full list."""
+    module = "role_team_assignment"
+    inputs = {"role_definition": "404", "team": "7"}
+    object_ids = [str(202 + index) for index in range(len(lookups))]
+    action = _make_resource_action(module, {**inputs, "state": state, "assignment_objects": [{"object_id": key} for key in object_ids]}, check_mode)
+    manager = action._client
+
+    def execute(operation, module_name, ansible_data):
+        if operation == "delete":
+            return {}
+        object_id = ansible_data["object_id"]
+        index = object_ids.index(object_id)
+        assignment_id = lookups[index] if operation == "find" else 11 + index
+        if assignment_id is None:
+            return {}
+        return {**inputs, "id": assignment_id, "object_id": object_id, "organization": None, "url": f"/assignments/{assignment_id}/"}
+
+    manager.execute.side_effect = execute
+    with patch.object(ActionBase, "run", return_value={}), patch.object(action, "_get_or_spawn_manager", return_value=(manager, None)):
+        result = action.run()
+
+    assignments = [{**inputs, "id": assignment_id, "object_id": key} for key, assignment_id in zip(object_ids, expected_ids)]
+    expected_flat = assignments[0].copy() if assignments and expected_ids[0] is not None else {}
+    for assignment in assignments:
+        if assignment["id"] is not None:
+            assignment["organization"] = None
+    primary = assignments[0].copy() if assignments else {}
+    if state == "exists":
+        primary["exists"] = True
+        expected_flat["exists"] = True
+    assert result == {"changed": changed, "failed": False, module: primary, "assignments": assignments, **expected_flat}
+
+
+@pytest.mark.parametrize(
     "module",
     [
         "controller_credential",
@@ -924,6 +1195,79 @@ def test_empty_description_round_trip_does_not_predict_an_update(module):
     assert not action._should_update({"description": ""}, current)
 
 
+@pytest.mark.parametrize("check_mode", [False, True])
+def test_http_port_numeric_id_with_empty_new_name_is_unchanged(check_mode):
+    """An empty new_name does not rename an HTTP port found by numeric ID."""
+    action = _make_resource_action("http_port", {"name": "7", "new_name": ""}, check_mode)
+    manager = action._client
+    manager.execute.return_value = {"id": 7, "name": "https", "number": 443}
+
+    with patch.object(ActionBase, "run", return_value={}), patch.object(action, "_get_or_spawn_manager", return_value=(manager, None)):
+        result = action.run()
+
+    assert not result["failed"], result
+    assert not result["changed"]
+    assert [call.kwargs["operation"] for call in manager.execute.call_args_list] == ["find"]
+
+
+@pytest.mark.parametrize(
+    "module,args,current,fields",
+    [
+        (
+            "application",
+            {"name": "App", "organization": "1", "algorithm": ""},
+            {"id": 7, "name": "App", "organization": 1, "algorithm": "HS256"},
+            {"algorithm": ""},
+        ),
+        (
+            "workflow_job_template",
+            {"name": "Flow", "job_tags": "", "skip_tags": ""},
+            {"id": 7, "name": "Flow", "job_tags": "deploy", "skip_tags": "never"},
+            {"job_tags": "", "skip_tags": ""},
+        ),
+    ],
+)
+def test_empty_clearable_strings_reach_the_update_patch_body(module, args, current, fields):
+    """Explicit empty strings reach PATCH after a real find and action update."""
+    action = _make_resource_action(module, args)
+    manager = action._client
+    manager.execute.side_effect = [current, {"id": 7, "name": current["name"], "changed": True}]
+
+    with patch.object(ActionBase, "run", return_value={}), patch.object(action, "_get_or_spawn_manager", return_value=(manager, None)):
+        result = action.run()
+
+    assert not result["failed"], result
+    assert result["changed"]
+    calls = [call.kwargs for call in manager.execute.call_args_list]
+    assert [call["operation"] for call in calls] == ["find", "update"]
+
+    registry = APIVersionRegistry()
+    service = registry.get_service_for_module(module)
+    model, _api_model, transform = DynamicClassLoader(registry).load_classes_for_module(module, registry.get_latest_version(service))
+    update_data = calls[-1]["ansible_data"]
+    context = TransformContext(
+        manager=manager,
+        session=None,
+        cache={},
+        api_version=registry.get_latest_version(service),
+        service=service,
+        operation="update",
+    )
+    api_data = transform.from_ansible_data(model(**update_data), context)
+    endpoint = transform.get_endpoint_operations()["update"]
+    path, payload = build_endpoint_request(endpoint, api_data, context, omit_empty_strings=True)
+
+    assert endpoint.method == "PATCH"
+    assert path.endswith("/7/")
+    assert {field: payload[field] for field in fields} == fields
+
+
+def test_clearable_empty_string_updates_digit_only_current_value():
+    """A clearable empty string is not confused with a numeric FK name."""
+    action = _make_resource_action("workflow_job_template", {"name": "Flow", "limit": ""})
+    assert action._should_update({"limit": ""}, {"id": 7, "name": "Flow", "limit": "123"})
+
+
 @pytest.mark.parametrize(
     "module,field", [("schedule", "inventory"), ("schedule", "execution_environment"), ("workflow_job_template_node", "execution_environment")]
 )
@@ -1028,6 +1372,94 @@ def test_present_direct_id_update_omits_defaults(options, expected):
     data = request["ansible_data"]
     audited = {key: data[key] for key in ("remove_users", "configuration") if key in data}
     assert (request["operation"], data["id"], data["create_objects"], audited) == ("update", 7, False, expected)
+
+
+@pytest.mark.parametrize(
+    "module,inputs,resource,existing,state,nested_only",
+    [
+        pytest.param(
+            "organization",
+            {"name": "Engineering", "description": "New organization"},
+            {"id": 42, "name": "Engineering", "description": "New organization", "max_hosts": 100},
+            {},
+            "present",
+            {"max_hosts"},
+            id="organization-create",
+        ),
+        pytest.param(
+            "user",
+            {"username": "alice", "first_name": "Alice"},
+            {"id": 42, "username": "alice", "first_name": "Alice", "last_name": "Smith", "email": "alice@example.com"},
+            {"id": 42, "username": "alice", "first_name": "Al"},
+            "present",
+            set(),
+            id="user-update",
+        ),
+        pytest.param(
+            "authenticator",
+            {"name": "Local", "type": "ansible_base.authentication.authenticator_plugins.local"},
+            {
+                "id": 42,
+                "name": "Local",
+                "slug": "local",
+                "type": "ansible_base.authentication.authenticator_plugins.local",
+                "enabled": False,
+                "configuration": {},
+            },
+            {},
+            "present",
+            set(),
+            id="authenticator-create",
+        ),
+        pytest.param(
+            "feature_flag",
+            {"name": "FEATURE_EXAMPLE_ENABLED", "value": "True"},
+            {"id": 42, "name": "FEATURE_EXAMPLE_ENABLED", "value": "True"},
+            {"id": 42, "name": "FEATURE_EXAMPLE_ENABLED", "value": "False"},
+            "enforced",
+            set(),
+            id="feature-flag-enforced-update",
+        ),
+    ],
+)
+def test_gateway_write_preserves_shipped_flat_resource_fields(module, inputs, resource, existing, state, nested_only):
+    """Return the shipped write aliases alongside the nested resource."""
+    action = _make_resource_action(module, {**inputs, "state": state})
+    manager = action._client
+    manager.execute.side_effect = [existing, {**resource, "changed": True, "url": "/resource/42/", "summary_fields": {}}]
+
+    with patch.object(ActionBase, "run", return_value={}), patch.object(action, "_get_or_spawn_manager", return_value=(manager, None)):
+        result = action.run()
+
+    expected_flat = {key: value for key, value in resource.items() if key not in nested_only}
+    assert result == {"changed": True, "failed": False, module: resource, **expected_flat}
+
+
+@pytest.mark.parametrize(
+    "state,check_mode,existing,writes,expected",
+    [
+        pytest.param("exists", False, True, [], {"changed": False, "exists": True, "id": 42}, id="exists"),
+        pytest.param("present", False, False, ["create"], {"changed": True, "id": 42}, id="create"),
+        pytest.param("present", False, True, ["update"], {"changed": True, "id": 42}, id="update"),
+        pytest.param("present", True, True, [], {"changed": True, "id": 42}, id="present-check-mode"),
+    ],
+)
+def test_controller_credential_input_source_flat_result_contract(state, check_mode, existing, writes, expected):
+    """Preserve the earlier aliases for credential input source tasks."""
+    module = "controller_credential_input_source"
+    identity = {"input_field_name": "password", "target_credential": "10", "source_credential": "20"}
+    action = _make_resource_action(module, {**identity, "description": "Desired", "state": state}, check_mode)
+    manager = action._client
+    current = {**identity, "description": "Existing", "id": 42} if existing else {}
+    manager.execute.side_effect = [current, {**identity, "description": "Desired", "id": 42, "changed": True}]
+
+    with patch.object(ActionBase, "run", return_value={}), patch.object(action, "_get_or_spawn_manager", return_value=(manager, None)):
+        result = action.run()
+
+    assert not result["failed"], result
+    assert result[module]["id"] == 42
+    assert {key: value for key, value in result.items() if key != module} == {"failed": False, **expected}
+    assert [call.kwargs["operation"] for call in manager.execute.call_args_list] == ["find", *writes]
 
 
 @pytest.mark.parametrize("check_mode", [False, True])

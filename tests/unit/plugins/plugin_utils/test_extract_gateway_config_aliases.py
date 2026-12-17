@@ -276,3 +276,131 @@ def test_invalid_retry_setting(option, value):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_environment_credentials_take_precedence_over_fact_token():
+    """A token-module fact (dict) must not replace complete env credentials."""
+    cfg = extract_gateway_config(
+        task_args={},
+        host_vars={
+            "aap_token": {"token": "read-only"},
+            "ansible_facts": {"aap_token": {"token": "read-only"}},
+        },
+        environment={
+            "AAP_HOSTNAME": "https://gw.example",
+            "AAP_USERNAME": "admin",
+            "AAP_PASSWORD": "secret",
+        },
+    )
+    assert cfg.username == "admin"
+    assert cfg.password == "secret"
+    assert cfg.oauth_token is None
+
+
+def test_inventory_token_string_not_suppressed_by_env_credentials():
+    """An intentional inventory token (plain string) must survive env credentials."""
+    cfg = extract_gateway_config(
+        task_args={},
+        host_vars={"aap_token": "my-intentional-token"},
+        environment={
+            "AAP_HOSTNAME": "https://gw.example",
+            "AAP_USERNAME": "dev",
+            "AAP_PASSWORD": "oldpwd",
+        },
+    )
+    assert cfg.oauth_token == "my-intentional-token"
+
+
+def test_partial_env_credentials_do_not_suppress_token():
+    """Username-only from env must not suppress a token fact."""
+    cfg = extract_gateway_config(
+        task_args={},
+        host_vars={"aap_token": {"token": "valid"}, "ansible_facts": {"aap_token": {"token": "valid"}}},
+        environment={
+            "AAP_HOSTNAME": "https://gw.example",
+            "AAP_USERNAME": "admin",
+        },
+    )
+    assert cfg.oauth_token == "valid"
+
+
+def test_explicit_credentials_require_complete_pair():
+    """Username-only in inventory must not suppress a token."""
+    cfg = extract_gateway_config(
+        task_args={},
+        host_vars={"aap_username": "admin", "aap_token": "fallback-token"},
+        environment={"AAP_HOSTNAME": "https://gw.example"},
+    )
+    assert cfg.oauth_token == "fallback-token"
+
+
+@pytest.mark.parametrize(
+    "host_vars",
+    [
+        {"aap_token": {"token": "inventory-token"}},
+        {
+            "aap_token": {"token": "inventory-token"},
+            "ansible_facts": {"aap_token": {"token": "older-fact"}},
+        },
+    ],
+    ids=("inventory-dict-only", "inventory-dict-overrides-different-fact"),
+)
+def test_inventory_token_dict_keeps_precedence_over_env_credentials(host_vars):
+    cfg = extract_gateway_config(
+        task_args={},
+        host_vars=host_vars,
+        environment={
+            "AAP_HOSTNAME": "https://gw.example",
+            "AAP_USERNAME": "admin",
+            "AAP_PASSWORD": "secret",
+        },
+    )
+
+    assert cfg.oauth_token == "inventory-token"
+
+
+@pytest.mark.parametrize(
+    ("task_args", "host_vars"),
+    [
+        (
+            {"aap_username": "writer"},
+            {"aap_token": {"token": "read-only"}, "ansible_facts": {"aap_token": {"token": "read-only"}}},
+        ),
+        (
+            {},
+            {
+                "aap_username": "writer",
+                "aap_token": {"token": "read-only"},
+                "ansible_facts": {"aap_token": {"token": "read-only"}},
+            },
+        ),
+    ],
+)
+def test_environment_password_completes_explicit_username_before_token_fact_fallback(task_args, host_vars):
+    """A resolved credential pair must prevent a token fact from overriding it."""
+    cfg = extract_gateway_config(
+        task_args=task_args,
+        host_vars=host_vars,
+        environment={"AAP_HOSTNAME": "https://gw.example", "AAP_PASSWORD": "secret"},
+    )
+
+    assert cfg.username == "writer"
+    assert cfg.password == "secret"
+    assert cfg.oauth_token is None
+
+
+@pytest.mark.parametrize(
+    ("task_args", "host_vars"),
+    [
+        ({"aap_username": "task-admin", "aap_password": "task-secret"}, {}),
+        ({}, {"aap_username": "inventory-admin", "aap_password": "inventory-secret"}),
+    ],
+)
+def test_complete_explicit_credentials_suppress_env_token(task_args, host_vars):
+    cfg = extract_gateway_config(
+        task_args=task_args,
+        host_vars=host_vars,
+        environment={"AAP_HOSTNAME": "https://gw.example", "AAP_TOKEN": "env-token"},
+    )
+
+    assert cfg.oauth_token is None

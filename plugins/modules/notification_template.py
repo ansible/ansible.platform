@@ -91,6 +91,9 @@ changed:
   type: bool
 notification_template:
   description: The notification template resource.
+    Flat top-level aliases for this resource are deprecated in collection
+    version 2026.12. Use the nested resource fields instead. Flat aliases
+    will be removed in the next major collection series.
   returned: when state is present or exists
   type: dict
 ...

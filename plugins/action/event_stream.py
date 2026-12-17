@@ -70,9 +70,7 @@ class ActionModule(BaseResourceActionPlugin):
             if not new_name or resource_data.get("state") in ("absent", "exists") or not self._is_resource_not_found(exc):
                 raise
 
-            renamed_data = dict(resource_data)
-            renamed_data["name"] = new_name
-            renamed_data.pop("new_name", None)
+            renamed_data = self._rename_lookup_data(resource_data, new_name)
             try:
                 rename_target = super()._find_existing_resource(manager, renamed_data)
             except Exception as target_exc:
@@ -91,9 +89,7 @@ class ActionModule(BaseResourceActionPlugin):
         if not new_name or new_name == resource_data.get("name") or resource_data.get("state") in ("absent", "exists"):
             return existing
 
-        renamed_data = dict(resource_data)
-        renamed_data["name"] = new_name
-        renamed_data.pop("new_name", None)
+        renamed_data = self._rename_lookup_data(resource_data, new_name)
         try:
             rename_target = super()._find_existing_resource(manager, renamed_data)
         except Exception as exc:

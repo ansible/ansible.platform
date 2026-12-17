@@ -28,7 +28,7 @@ from .credential_manager import get_credential_manager
 from .exceptions import APIError, AuthenticationError, format_error_response_body
 from .idempotency import canonical_json_object
 from .retry import SINGLE_ATTEMPT_METHODS, RetryConfig, retry_on_failure
-from .types import TransformContext, build_endpoint_request
+from .types import TransformContext, build_endpoint_request, should_omit_empty_update_string
 
 logger = logging.getLogger(__name__)
 
@@ -881,6 +881,7 @@ class DirectHTTPClient(BaseAPIClient):
         include_nulls = ansible_data_dict.pop("_platform_enforced", False)
         force_update = ansible_data_dict.pop("_platform_force_update", False)
         check_mode = ansible_data_dict.pop("_platform_check_mode", False)
+        find_by_name = ansible_data_dict.pop("_platform_find_by_name", False)
         if not isinstance(check_mode, bool):
             raise ValueError("_platform_check_mode must be a boolean")
 
@@ -899,6 +900,7 @@ class DirectHTTPClient(BaseAPIClient):
             explicit_null_fields=explicit_null_fields,
             force_update=force_update,
             check_mode=check_mode,
+            find_by_name=find_by_name,
         )
 
         # Execute operation (shared CRUD logic)
@@ -1008,7 +1010,7 @@ class DirectHTTPClient(BaseAPIClient):
             get_idempotency_value = getattr(mixin_class, "get_idempotency_value_from_current_data", None)
             for field in update_op.fields:
                 value = getattr(api_data, field, None)
-                if value is not None:
+                if value is not None and not should_omit_empty_update_string(field, value, update_op.clearable_string_fields):
                     would_update[field] = value
 
             def _current_value(field):
@@ -1043,6 +1045,7 @@ class DirectHTTPClient(BaseAPIClient):
 
         # Execute update operation
         api_result = self._execute_operations(operations, api_data, context, required_for="update", fields_to_null=fields_to_null)
+        api_result = self._complete_update_response(api_result, resource_id, mixin_class, context)
 
         # REVERSE TRANSFORM: API -> Ansible
         if api_result:
@@ -1148,7 +1151,7 @@ class DirectHTTPClient(BaseAPIClient):
         # (or a digit string), the caller is referencing the resource by its
         # primary key rather than its name.  Use GET /resource/{id}/ directly
         # instead of a list-filter, which would find nothing.
-        if get_op and lookup_value is not None and str(lookup_value).strip().isdigit():
+        if not context.find_by_name and get_op and lookup_value is not None and str(lookup_value).strip().isdigit():
             try:
                 id_url = self._build_url(get_op.path.format(id=int(str(lookup_value).strip())), service=context.service, api_version=context.api_version)
                 logger.info("DirectHTTPClient: ID-based lookup URL for %s: %s", mixin_class.__name__, id_url)

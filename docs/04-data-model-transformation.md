@@ -13,9 +13,10 @@
 9. [SECTION 9: Case Study — Write-Only Fields (user)](#section-9-case-study--write-only-fields-user)
 10. [SECTION 10: Write-Only Fields Pattern](#section-10-write-only-fields-pattern)
 11. [SECTION 11: Fields to Null on Update Pattern](#section-11-fields-to-null-on-update-pattern)
-12. [SECTION 12: Backward-Compatible Flat Keys](#section-12-backward-compatible-flat-keys)
+12. [SECTION 12: Flat Result Compatibility Contract](#section-12-flat-result-compatibility-contract)
 13. [SECTION 13: The TransformContext Object](#section-13-the-transformcontext-object)
 14. [SECTION 14: Agent Automation Boundary](#section-14-agent-automation-boundary)
+15. [SECTION 15: Gateway Compatibility Decisions](#section-15-gateway-compatibility-decisions)
 
 ---
 
@@ -921,84 +922,55 @@ def test_saml_to_ldap_transition():
 
 ---
 
-## SECTION 12: Backward-Compatible Flat Keys
+## SECTION 12: Flat Result Compatibility Contract
 
-The action plugin spreads `**validated_output` into the result dict so that 2.x test suites
-that expect flat key access (`result.username`) continue to work alongside the nested
-`result.user.username` format.
+Resource data is returned under the module's nested result key, such as
+`result.user`. The action plugin may also retain flat top-level aliases for
+compatibility, but only when the earlier module implementation returned those
+keys. A field appearing in the API response, module arguments, or nested result
+does not by itself make it a compatibility alias.
 
-### The Problem
+This deprecation applies to resource fields duplicated at the top level. It
+does not change operation metadata such as `changed`, `copied`, or a launch
+result's `status`.
 
-A module like `ansible.platform.user` can return the user resource. Over time, the module
-may restructure to nest the user object:
+Determine compatibility per resource and operation path by checking the module
+implementation before the action-plugin rewrite. For example, the earlier Gateway
+organization module returned `id` and `name` after a successful create; it did
+not return `description` at the top level. The migrated result can return
+supported fields under `organization` while retaining `id` and `name` as flat
+aliases during their deprecation period:
 
-**Old format (2.x tests expect this):**
-```python
-result = {
-    "user": {
-        "username": "alice",
-        "email": "alice@example.com",
-        "id": 123,
-    }
-}
+```yaml
+changed: true
+id: 12
+name: Platform Team
+organization:
+  id: 12
+  name: Platform Team
+  description: Example organization
 ```
 
-**But tests access it as:**
-```python
-assert result["user"]["username"] == "alice"
-```
+Playbooks should read the nested resource, for example
+`organization_result.organization.name`. A flat field such as
+`organization_result.name` is deprecated only when that operation historically
+returned it.
 
-When refactoring to a flatter output, **we must not break those tests**.
+The earlier module result varied by operation and outcome, so verify paths such as
+`exists`, unchanged `present`, create, and update separately. Do not spread the
+entire validated resource into the top-level result unless each field was
+already returned there by the earlier module implementation.
 
-### Solution: Flatten in Action Plugin
+The nested result is normalized to the module's supported input fields plus
+`id`. Generic API-managed fields such as `created`, `modified`, and `url` are
+excluded even when a raw API response included them on a particular path.
+Compatibility tests should check this nested shape consistently across paths.
 
-The action plugin flattens the user object into the result dict:
-
-```python
-class ActionModule(BaseResourceActionPlugin):
-    def run(self, tmp=None, task_vars=None):
-        # ... do work ...
-        result = super().run(tmp, task_vars)
-
-        # Get the nested user object
-        user_obj = result.get("user")
-
-        # Flatten for backward compatibility
-        if user_obj:
-            result.update(user_obj)  # Spreads user.username → username, etc.
-
-        return result
-```
-
-Now the result dict has **both** formats:
-```python
-result = {
-    "user": {
-        "username": "alice",
-        "email": "alice@example.com",
-    },
-    "username": "alice",  # ← backward compat
-    "email": "alice@example.com",  # ← backward compat
-}
-```
-
-### Test Compatibility
-
-Old tests written against 2.x can still use flat keys:
-```python
-assert result["username"] == "alice"  # Still works
-```
-
-New tests can use the nested format:
-```python
-assert result["user"]["username"] == "alice"  # Also works
-```
-
-### When to Use This Pattern
-
-- **Major version boundaries.** When restructuring module output for v3.
-- **Long-lived collections.** When backward compatibility is critical.
-- **Large test suites.** When migrating tests gradually.
+Document retained flat aliases as deprecated in 2026.12 in the relevant RETURN
+documentation, changelog, and product documentation. Remove them in the next
+major version series, rather than on a calendar date. Compatibility tests should
+cover only the historical flat keys for each path and should also assert the
+nested resource result.
 
 ---
 
@@ -1117,6 +1089,39 @@ Before merging a transform mixin:
 - [ ] Error messages are actionable (not generic "lookup failed").
 - [ ] Tests cover the common paths: create, update, delete, find.
 - [ ] Tests cover edge cases: missing references, name transitions, null-outs.
+
+---
+
+## SECTION 15: Gateway Compatibility Decisions
+
+The following design decisions are intentional and documented here to prevent
+re-investigation.
+
+### API Version Detection
+
+`DirectHTTPClient._detect_api_version()` first pings `/api/gateway/v1/ping/` and reads
+the `X-API-Version` header. If that tier fails, it probes `/api/gateway/` and checks
+the header or `current_version` response field. If every detection tier fails, the
+method raises `RuntimeError`. Both `DirectHTTPClient` callers catch that error,
+set `self.api_version` to `"1"` without checking the discovered supported-version
+list, update the `X-API-Version` header, and retain that value for later requests.
+This is the current compatibility fallback; when Gateway ships API v2, the
+detection logic and fallback policy must be updated deliberately rather than
+assuming a newer version exists.
+
+### Shared RPC Interfaces
+
+The `PlatformManager` RPC methods (`execute`, `lookup_resource_id`, `search_api`) are
+internal interfaces exposed via `multiprocessing.managers`. All callers use keyword
+arguments. These are not part of the collection's public API and may change between
+minor releases without deprecation.
+
+### Same-Name Rename
+
+When `new_name` equals the current resource name, that name comparison alone does not
+trigger an update, so no PATCH is sent. This is intentional: renaming a resource to
+its own name is a no-op. If another requested writable field differs,
+`_should_update()` still returns `True` and the update sends a PATCH.
 
 ---
 

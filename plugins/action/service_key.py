@@ -28,3 +28,7 @@ class ActionModule(BaseResourceActionPlugin):
             "4.0.0",
         ),
     }
+
+    # The earlier module implementation copied this response field to its flat result when the
+    # Gateway API returned it; it is not a round-trip-safe resource input.
+    _EXTRA_RETURN_FIELDS = frozenset({"secret"})
