@@ -169,6 +169,10 @@ changed:
 
 eda_credential:
   description: The credential resource as it exists after the operation.
+
+    Flat top-level aliases for this resource are deprecated in collection
+    version 2026.12. Use the nested resource fields instead. Flat aliases
+    will be removed in the next major collection series.
   returned: when state is present or exists
   type: dict
   contains:

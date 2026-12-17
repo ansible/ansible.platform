@@ -292,9 +292,10 @@ class ActionModule(BaseResourceActionPlugin):
                     "changed": True,
                     "failed": False,
                     self.MODULE_NAME: activation_result,
-                    "id": existing["id"],
                 }
             )
+            if getattr(self, "_legacy_enabled_provided", False):
+                result["id"] = existing["id"]
             return result
 
         result.update(
@@ -302,9 +303,10 @@ class ActionModule(BaseResourceActionPlugin):
                 "changed": False,
                 "failed": False,
                 self.MODULE_NAME: existing,
-                "id": existing["id"],
             }
         )
+        if getattr(self, "_legacy_enabled_provided", False):
+            result["id"] = existing["id"]
         return result
 
     def _handle_create_or_update(

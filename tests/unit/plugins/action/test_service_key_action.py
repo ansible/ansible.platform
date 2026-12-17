@@ -6,6 +6,7 @@
 import unittest
 from unittest.mock import MagicMock, patch
 
+from ansible.plugins.action import ActionBase
 from ansible_collections.ansible.platform.plugins.action.service_key import ActionModule
 
 
@@ -47,6 +48,36 @@ class TestServiceKeyAction(unittest.TestCase):
         self.assertEqual(create_call["module_name"], "service_key")
         self.assertEqual(create_call["ansible_data"]["name"], "missing-key")
         self.assertIs(create_call["ansible_data"]["is_active"], True)
+
+    def test_update_keeps_returned_secret_flat_when_deprecated_input_is_supplied(self):
+        action = ActionModule.__new__(ActionModule)
+        action._task = MagicMock(args={"name": "existing-key", "is_active": True, "secret": "unused-input"}, check_mode=False)
+        action._display = MagicMock(verbosity=0)
+        manager = MagicMock()
+        resource = {"id": 7, "name": "existing-key", "is_active": True}
+        manager.execute.side_effect = [
+            {**resource, "is_active": False},
+            {**resource, "changed": True, "secret": "mock-returned-value"},
+        ]
+
+        with patch.object(ActionBase, "run", return_value={}), patch.object(action, "_get_or_spawn_manager", return_value=(manager, None)):
+            result = action.run(task_vars={})
+
+        expected_result = {
+            "changed": True,
+            "failed": False,
+            "service_key": resource,
+            **resource,
+            "secret": "mock-returned-value",
+            "deprecations": [
+                {
+                    "msg": "The 'secret' option is deprecated and ignored. It will be removed in ansible.platform 4.0.0.",
+                    "version": "4.0.0",
+                    "collection_name": "ansible.platform",
+                }
+            ],
+        }
+        self.assertEqual(result, expected_result)
 
 
 if __name__ == "__main__":

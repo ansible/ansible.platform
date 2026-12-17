@@ -1,2 +1,0 @@
-bugfixes:
-  - Expose the planned resource ID at the top level for check-mode updates, matching normal and delete result contracts (BUG-20261214-142).

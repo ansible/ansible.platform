@@ -258,6 +258,7 @@ class TestEdaCredentialAction(unittest.TestCase):
             },
         )
         self.assertFalse(result.get("failed", False))
+        self.assertNotIn("id", result)
         manager.copy_resource.assert_not_called()
 
     def test_copy_from_error_returns_failure(self):

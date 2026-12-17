@@ -7,7 +7,7 @@ from ansible.plugins.action import ActionBase
 from ansible_collections.ansible.platform.plugins.action.notification_template import ActionModule
 
 _WEBHOOK = {"id": 42, "name": "Webhook", "notification_type": "webhook"}
-_WEBHOOK_RESULT = {**_WEBHOOK, "failed": False, "notification_template": _WEBHOOK}
+_WEBHOOK_RESULT = {"id": 42, "failed": False, "notification_template": _WEBHOOK}
 
 
 def _make_action():
@@ -59,14 +59,14 @@ def test_notification_configuration_secret_replacement_forces_update():
     [
         pytest.param("exists", False, "previous", None, {**_WEBHOOK_RESULT, "changed": False, "exists": True}, id="exists"),
         pytest.param("present", False, "synthetic-notification-value", None, {**_WEBHOOK_RESULT, "changed": False}, id="unchanged"),
-        pytest.param("present", False, None, "create", {**_WEBHOOK_RESULT, "changed": True}, id="create"),
+        pytest.param("present", False, None, "create", {**_WEBHOOK_RESULT, "changed": True, "name": "Webhook"}, id="create"),
         pytest.param("present", False, "previous", "update", {**_WEBHOOK_RESULT, "changed": True}, id="update"),
         pytest.param(
             "present",
             True,
             "previous",
             None,
-            {"changed": True, "failed": False, "id": 42, "notification_template": {"id": 42, "name": "Webhook"}},
+            {"id": 42, "changed": True, "failed": False, "notification_template": {"id": 42, "name": "Webhook"}},
             id="check-mode",
         ),
     ],

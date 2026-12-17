@@ -41,7 +41,7 @@ def test_rename_rerun_returns_the_existing_target_without_writing():
     result = _run(action, manager)
 
     assert result["changed"] is False
-    assert result["id"] == 42
+    assert "id" not in result
     assert result["team"]["id"] == 42
     assert result["team"]["name"] == "renamed"
     assert [data["name"] for operation, data in requests if operation == "find"] == ["original", "renamed"]
@@ -73,7 +73,8 @@ def test_numeric_rename_target_is_searched_by_name_not_as_an_id():
     result = _run(action, manager)
 
     assert result["changed"] is False
-    assert result["id"] == 907
+    assert "id" not in result
+    assert result["team"]["id"] == 907
     assert result["team"]["name"] == "42"
     target_lookup = requests[1][1]
     assert target_lookup["name"] == "42"

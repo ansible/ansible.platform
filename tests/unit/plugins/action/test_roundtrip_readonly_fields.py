@@ -38,7 +38,7 @@ def test_team_result_can_be_fed_back_as_module_arguments():
         result = action.run(task_vars={})
 
     assert result["changed"] is False
-    assert result["id"] == 42
+    assert "id" not in result
     assert result["team"]["id"] == 42
     assert result["team"]["name"] == "Platform"
     assert "created" not in result["team"]
