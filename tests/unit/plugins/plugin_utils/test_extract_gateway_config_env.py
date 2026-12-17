@@ -152,14 +152,16 @@ class TestCredentialsFromEnv(unittest.TestCase):
         )
         self.assertEqual(cfg.oauth_token, "host-tok")
 
-    def test_env_credentials_do_not_suppress_inventory_token(self):
-        """Same guard with both username and password exported."""
+    def test_env_credentials_suppress_token_module_fact(self):
+        """A token-module fact must not override a complete environment credential pair."""
         cfg = extract_gateway_config(
             task_args={},
             host_vars={"gateway_hostname": "https://gw.example", "aap_token": {"token": "host-tok", "id": 1}},
             environment={"GATEWAY_USERNAME": "admin", "GATEWAY_PASSWORD": "secret"},
         )
-        self.assertEqual(cfg.oauth_token, "host-tok")
+        self.assertIsNone(cfg.oauth_token)
+        self.assertEqual(cfg.username, "admin")
+        self.assertEqual(cfg.password, "secret")
 
     def test_task_credentials_still_suppress_inventory_token(self):
         """The original guard is preserved: explicit task credentials win over the fact."""
