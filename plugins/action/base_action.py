@@ -684,13 +684,28 @@ class BaseResourceActionPlugin(ActionBase):
         """Template connection variables read from inventory/play variables."""
         effective = dict(task_vars)
         connection_keys = {
-            "aap_hostname", "gateway_hostname", "gateway_url",
-            "aap_username", "gateway_username",
-            "aap_password", "gateway_password",
-            "aap_token", "gateway_token", "aap_validate_certs", "gateway_validate_certs",
-            "validate_certs", "aap_ca_bundle", "gateway_ca_bundle", "ansible_platform_ca_bundle",
-            "aap_request_timeout", "gateway_request_timeout", "request_timeout",
-            "aap_max_retries", "max_retries", "aap_retry_backoff_factor", "retry_backoff_factor",
+            "aap_hostname",
+            "gateway_hostname",
+            "gateway_url",
+            "aap_username",
+            "gateway_username",
+            "aap_password",
+            "gateway_password",
+            "aap_token",
+            "gateway_token",
+            "aap_validate_certs",
+            "gateway_validate_certs",
+            "validate_certs",
+            "aap_ca_bundle",
+            "gateway_ca_bundle",
+            "ansible_platform_ca_bundle",
+            "aap_request_timeout",
+            "gateway_request_timeout",
+            "request_timeout",
+            "aap_max_retries",
+            "max_retries",
+            "aap_retry_backoff_factor",
+            "retry_backoff_factor",
         }
         for key in connection_keys.intersection(effective):
             try:

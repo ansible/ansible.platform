@@ -26,6 +26,7 @@ def test_reference_fields_use_eda_service():
     """_REFERENCE_FIELDS must specify 'eda' service for organization resolution."""
     org_entries = [entry for entry in ActionModule._REFERENCE_FIELDS if entry[0] == "organization_name"]
     assert len(org_entries) == 1
-    _, endpoint, service = org_entries[0]
+    field, endpoint, service = org_entries[0]
+    assert field == "organization_name"
     assert endpoint == "organizations"
     assert service == "eda"

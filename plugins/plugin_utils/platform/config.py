@@ -331,18 +331,8 @@ def extract_gateway_config(
     # inventory token.  Requires BOTH username AND password (a username alone
     # with no password should not suppress a valid token).
     has_explicit_credentials = bool(
-        (
-            task_args.get("aap_username")
-            or task_args.get("gateway_username")
-            or host_vars.get("aap_username")
-            or host_vars.get("gateway_username")
-        )
-        and (
-            task_args.get("aap_password")
-            or task_args.get("gateway_password")
-            or host_vars.get("aap_password")
-            or host_vars.get("gateway_password")
-        )
+        (task_args.get("aap_username") or task_args.get("gateway_username") or host_vars.get("aap_username") or host_vars.get("gateway_username"))
+        and (task_args.get("aap_password") or task_args.get("gateway_password") or host_vars.get("aap_password") or host_vars.get("gateway_password"))
     )
 
     # The token module stores its result as a dict ({"token": ..., "id": ...})
@@ -351,9 +341,7 @@ def extract_gateway_config(
     # token (a plain string) is left alone.
     _aap_token_candidate = host_vars.get("aap_token")
     _is_token_module_fact = isinstance(_aap_token_candidate, dict)
-    _has_env_credentials = bool(
-        _env_first(environment, "username") and _env_first(environment, "password")
-    )
+    _has_env_credentials = bool(_env_first(environment, "username") and _env_first(environment, "password"))
 
     gateway_token_raw = (
         task_args.get("aap_token")
@@ -363,12 +351,7 @@ def extract_gateway_config(
         # Only fall back to aap_token when no explicit credentials exist.
         # Token-module facts (dicts) are also suppressed when environment
         # credentials provide a complete pair.
-        (
-            _aap_token_candidate
-            if not has_explicit_credentials
-            and not (_is_token_module_fact and _has_env_credentials)
-            else None
-        )
+        (_aap_token_candidate if not has_explicit_credentials and not (_is_token_module_fact and _has_env_credentials) else None)
         # Same guard for the environment: an exported token must not override
         # username/password credentials supplied by the task or inventory.
         or (_env_first(environment, "token") if not has_explicit_credentials else None)
