@@ -1,0 +1,6 @@
+---
+trivial:
+  - >-
+    metadata - align the deprecated ``ansible.platform.gateway_api`` lookup
+    removal version with the date-based collection versioning scheme (AAP-92637).
+...

@@ -23,15 +23,6 @@ _ASSOC_MAP = {
 
 _SERVICE = "controller"
 
-# Deprecated field -> (message, version). Surfaced manually in run() below rather than
-# via BaseResourceActionPlugin's automatic _DEPRECATED_FIELDS handling, since credential/
-# vault_credential are popped from self._task.args before super().run() (and its
-# _prepare_action()) ever sees them.
-_DEPRECATIONS = {
-    "credential": ("The 'credential' parameter is deprecated, use 'credentials' instead.", "4.0.0"),
-    "vault_credential": ("The 'vault_credential' parameter is deprecated, use 'credentials' instead.", "4.0.0"),
-}
-
 
 class ActionModule(BaseResourceActionPlugin):
     MODULE_NAME = "job_template"
@@ -45,8 +36,6 @@ class ActionModule(BaseResourceActionPlugin):
         {
             "copy_from",
             "survey_spec",
-            "credential",
-            "vault_credential",
         }
         | set(_ASSOC_MAP)
     )
@@ -87,22 +76,6 @@ class ActionModule(BaseResourceActionPlugin):
         survey_spec = self._task.args.get("survey_spec")
         association_data = {field: self._task.args.get(field) for field in _ASSOC_MAP}
 
-        # Legacy credential/vault_credential aliases fold into credentials.
-        credential = self._task.args.get("credential")
-        vault_credential = self._task.args.get("vault_credential")
-        deprecations = []
-        if credential or vault_credential:
-            credentials = list(association_data.get("credentials") or [])
-            if vault_credential:
-                credentials.append(vault_credential)
-                msg, version = _DEPRECATIONS["vault_credential"]
-                deprecations.append({"msg": msg, "version": version, "collection_name": "ansible.platform"})
-            if credential:
-                credentials.append(credential)
-                msg, version = _DEPRECATIONS["credential"]
-                deprecations.append({"msg": msg, "version": version, "collection_name": "ansible.platform"})
-            association_data["credentials"] = credentials
-
         name = self._task.args.get("name")
         state = self._task.args.get("state", "present")
         check_mode = self._task.check_mode
@@ -135,8 +108,6 @@ class ActionModule(BaseResourceActionPlugin):
         result = super().run(tmp, task_vars)
         if copied:
             result["changed"] = True
-        if deprecations:
-            result.setdefault("deprecations", []).extend(deprecations)
         if result.get("failed") or state in ("absent", "exists"):
             return result
 
@@ -144,22 +115,16 @@ class ActionModule(BaseResourceActionPlugin):
         if not jt_id:
             return result
 
-        reconcile_fields = {k: v for k, v in association_data.items() if v is not None}
-        if check_mode:
-            # Never associate/disassociate or touch survey_spec under check_mode — only
-            # report whether a change would be made.
-            if reconcile_fields or survey_spec is not None:
-                result["changed"] = True
-            return result
-
         try:
             manager = self._client
             changed = False
             for field, (lookup_endpoint, lookup_field) in _ASSOC_MAP.items():
                 desired = association_data.get(field)
-                if desired is not None and manager.manage_associations(BASE_PATH, jt_id, field, desired, lookup_endpoint, lookup_field, service=_SERVICE):
+                if desired is not None and manager.manage_associations(
+                    BASE_PATH, jt_id, field, desired, lookup_endpoint, lookup_field, service=_SERVICE, check_mode=check_mode
+                ):
                     changed = True
-            if survey_spec is not None and manager.manage_sub_resource(BASE_PATH, jt_id, "survey_spec", survey_spec):
+            if survey_spec is not None and manager.manage_sub_resource(BASE_PATH, jt_id, "survey_spec", survey_spec, check_mode=check_mode):
                 changed = True
         except Exception as exc:
             result["failed"] = True

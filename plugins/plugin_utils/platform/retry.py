@@ -76,7 +76,7 @@ class RetryConfig:
 
             jitter_amount = delay * 0.1  # 10% jitter
             delay = delay + random.uniform(-jitter_amount, jitter_amount)
-            delay = max(0, delay)  # Ensure non-negative
+            delay = max(0, min(delay, self.max_delay))
 
         return delay
 
@@ -84,6 +84,8 @@ class RetryConfig:
 # Default retry configuration
 
 DEFAULT_RETRY_CONFIG = RetryConfig(max_attempts=3, initial_delay=1.0, max_delay=60.0, exponential_base=2.0, jitter=True)
+
+SINGLE_ATTEMPT_METHODS = frozenset({"POST", "DELETE"})
 
 
 def retry_on_failure(config: Optional[RetryConfig] = None, retryable_exceptions: Optional[tuple] = None) -> Callable:
@@ -138,10 +140,9 @@ def retry_on_failure(config: Optional[RetryConfig] = None, retryable_exceptions:
 
                     # Calculate delay for next retry
                     delay = config.calculate_delay(attempt)
+                    error_detail = type(e).__name__ if _resource == "settings" else f"{type(e).__name__}: {e}"
 
-                    logger.warning(
-                        "Retrying %s (attempt %s/%s) after %.2fs: %s: %s", func.__name__, attempt + 1, config.max_attempts, delay, type(e).__name__, str(e)
-                    )
+                    logger.warning("Retrying %s (attempt %s/%s) after %.2fs: %s", func.__name__, attempt + 1, config.max_attempts, delay, error_detail)
 
                     # Wait before retry
                     time.sleep(delay)

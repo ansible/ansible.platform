@@ -150,8 +150,8 @@ class GenericResource:
                 # Apply AND-filters first
                 for k, v in regular.items():
                     items = [i for i in items if str(i.get(k, "")) == str(v)]
-                for field, values in in_filters.items():
-                    items = [i for i in items if str(i.get(field, "")) in values]
+                for filter_field, values in in_filters.items():
+                    items = [i for i in items if str(i.get(filter_field, "")) in values]
                 # Apply OR-filter: match by numeric id OR by name
                 if or_id_val is not None or or_name_val is not None:
 

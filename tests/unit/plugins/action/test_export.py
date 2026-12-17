@@ -300,13 +300,21 @@ class TestExportImportRoundTrip:
         assert "id" not in cleaned
         assert "url" not in cleaned
 
-    def test_user_organization_ids_export_as_organization_names(self):
+    def test_user_organization_ids_are_not_exported(self):
+        """organization_ids is dropped for users; membership is captured by role_user_assignments export."""
         cleaned = clean_resource(
             {"username": "alice", "organization_ids": [1, 2]},
             {"api/gateway/v1/organizations/": {1: "Default", 2: "Engineering"}},
+            "users",
         )
 
-        assert cleaned == {"username": "alice", "organizations": ["Default", "Engineering"]}
+        assert cleaned == {"username": "alice"}
+
+    def test_user_is_platform_auditor_is_not_exported(self):
+        """is_platform_auditor is dropped for users; it is captured by role_user_assignments export."""
+        cleaned = clean_resource({"username": "alice", "is_platform_auditor": True}, {}, "users")
+
+        assert cleaned == {"username": "alice"}
 
     def test_organization_fk_uses_the_resource_service_id_space(self):
         cache = {
@@ -320,12 +328,22 @@ class TestExportImportRoundTrip:
 
         assert controller_resource["organization"] == "Controller Org"
         assert gateway_team["organization"] == "Gateway Org"
-        assert gateway_user["organizations"] == ["Gateway Org"]
+        assert "organizations" not in gateway_user
+        assert "organization_ids" not in gateway_user
 
     def test_project_sync_revision_is_not_exported_as_a_module_input(self):
         cleaned = clean_resource({"name": "Demo", "scm_revision": "abc123"}, {})
 
         assert cleaned == {"name": "Demo"}
+
+    def test_job_template_legacy_credential_aliases_are_not_exported(self):
+        cleaned = clean_resource(
+            {"name": "Demo JT", "inventory": "Default", "credential": 1, "vault_credential": 2, "credentials": [1, 2]},
+            {},
+            "job_templates",
+        )
+
+        assert cleaned == {"name": "Demo JT", "inventory": "Default", "credentials": [1, 2]}
 
 
 def test_default_environment_is_preserved_and_resolved():
@@ -365,6 +383,55 @@ def test_filtered_search_uses_endpoint_agnostic_exact_queries():
 
     assert [item["name"] for item in result["results"]] == ["one", "two"]
     assert all("or__name" not in call["query_params"] for call in manager.calls)
+
+
+def test_global_role_definitions_are_non_restorable():
+    action = ActionModule.__new__(ActionModule)
+    action._prepare_action = Mock(
+        return_value={
+            "result": {},
+            "validated_params": {"role_definitions": ["all"]},
+            "manager": Mock(),
+        }
+    )
+    action._display = Mock()
+    action._build_name_cache = Mock(return_value={})
+
+    def export_resource(_manager, resource_type, *_args):
+        if resource_type != "role_definitions":
+            return []
+        return [
+            {
+                "name": "Platform Auditor",
+                "content_type": None,
+                "permissions": ["awx.view_inventory"],
+            },
+            {
+                "name": "Inventory Admin",
+                "content_type": "awx.inventory",
+                "permissions": ["awx.view_inventory"],
+            },
+        ]
+
+    action._export_resource_type = Mock(side_effect=export_resource)
+
+    result = action.run()
+
+    assert result["assets"]["role_definitions"] == [
+        {
+            "name": "Inventory Admin",
+            "content_type": "awx.inventory",
+            "permissions": ["awx.view_inventory"],
+        }
+    ]
+    assert result["non_restorable"]["role_definitions"] == [
+        {
+            "name": "Platform Auditor",
+            "content_type": None,
+            "permissions": ["awx.view_inventory"],
+            "non_restorable_reason": ("Global or system-managed role definitions have no content_type and are expected to exist in the target role catalog."),
+        }
+    ]
 
 
 def test_export_without_selection_returns_empty_assets():

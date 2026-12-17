@@ -9,12 +9,14 @@ from typing import Any
 
 from ansible_collections.ansible.platform.plugins.action.base_action import BaseResourceActionPlugin
 from ansible_collections.ansible.platform.plugins.plugin_utils.ansible_models.application import AnsibleApplication
+from ansible_collections.ansible.platform.plugins.plugin_utils.api.gateway.v1.application import CLEARABLE_STRING_FIELDS
 
 
 class ActionModule(BaseResourceActionPlugin):
     MODULE_NAME = "application"
     MODEL_CLASS = AnsibleApplication
     _DEFAULT_FIELDS_TO_OMIT_ON_UPDATE = frozenset({"pkce_required"})
+    _CLEARABLE_STRING_FIELDS = CLEARABLE_STRING_FIELDS
 
     # API-generated; returned flat only, not in the nested dict (not round-trip safe as input).
     # client_secret is only present in the POST response — absent on GET/PATCH.

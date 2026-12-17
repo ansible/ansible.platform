@@ -37,7 +37,7 @@ options:
       description: API path to resource service index endpoint for the service type
 
 extends_documentation_fragment:
-- ansible.platform.state
+- ansible.platform.state_crud
 - ansible.platform.auth
 """
 

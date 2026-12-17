@@ -23,8 +23,8 @@ from ..platform.config import GatewayConfig
 from ..platform.credential_manager import get_credential_manager
 from ..platform.exceptions import APIError, AuthenticationError, PlatformError, ResourceNotFoundError, format_error_response_body
 from ..platform.idempotency import canonical_json_object
-from ..platform.retry import RetryConfig, retry_http_request
-from ..platform.types import TransformContext, build_endpoint_request
+from ..platform.retry import SINGLE_ATTEMPT_METHODS, RetryConfig, retry_http_request
+from ..platform.types import TransformContext, build_endpoint_request, should_omit_empty_update_string
 
 logger = logging.getLogger(__name__)
 
@@ -190,10 +190,10 @@ class PlatformService(BaseAPIClient):
             PlatformError: Classified platform error
         """
 
-        if retry_config is None:
-            # Never extend transient retries to POSTs via the connection settings.
-            config = getattr(self, "config", None)
-            retry_config = RetryConfig(max_attempts=1) if method.upper() == "POST" and config is not None and config.has_retry_settings else self.retry_config
+        if method.upper() in SINGLE_ATTEMPT_METHODS:
+            retry_config = RetryConfig(max_attempts=1)
+        elif retry_config is None:
+            retry_config = self.retry_config
 
         @retry_http_request(config=retry_config)
         def _execute_with_retry():
@@ -558,7 +558,8 @@ class PlatformService(BaseAPIClient):
         logger.info("Executing %s on %s", operation, module_name)
 
         ansible_data_dict = dict(ansible_data_dict)
-        # Pop action-only flags before building dataclass (action sets _platform_enforced for enforced state)
+        # Pop action-only flags before building the resource dataclass.
+        explicit_null_fields = frozenset(ansible_data_dict.pop("_platform_explicit_nulls", ()))
         include_nulls = ansible_data_dict.pop("_platform_enforced", False)
         force_update = ansible_data_dict.pop("_platform_force_update", False)
         check_mode = ansible_data_dict.pop("_platform_check_mode", False)
@@ -580,6 +581,7 @@ class PlatformService(BaseAPIClient):
             service=service,
             operation=operation,
             include_nulls_for_update=include_nulls,
+            explicit_null_fields=explicit_null_fields,
             force_update=force_update,
             check_mode=check_mode,
         )
@@ -609,13 +611,22 @@ class PlatformService(BaseAPIClient):
             return result
 
         except ResourceNotFoundError as e:
-            logger.debug("Operation %s on %s: %s", operation, module_name, e)
+            error_detail = type(e).__name__ if module_name == "settings" else e
+            logger.debug("Operation %s on %s: %s", operation, module_name, error_detail)
             raise
         except ValueError as e:
-            logger.error("Operation %s on %s failed: %s", operation, module_name, e)
+            error_detail = type(e).__name__ if module_name == "settings" else e
+            logger.error("Operation %s on %s failed: %s", operation, module_name, error_detail)
             raise
         except Exception as e:
-            logger.error("Operation %s on %s failed: %s", operation, module_name, e, exc_info=True)
+            error_detail = type(e).__name__ if module_name == "settings" else e
+            logger.error(
+                "Operation %s on %s failed: %s",
+                operation,
+                module_name,
+                error_detail,
+                exc_info=module_name != "settings",
+            )
             raise
 
     def _create_resource(self, ansible_data: Any, mixin_class: type, context: TransformContext) -> dict:
@@ -705,8 +716,12 @@ class PlatformService(BaseAPIClient):
 
         # Enforced updates must clear omitted organization and credential
         # associations after the merge restores values from the current resource.
-        fields_to_null: set = set()
-        if context.include_nulls_for_update:
+        fields_to_null: set = {field for field in context.explicit_null_fields if field in user_unset_fields}
+        for field in fields_to_null:
+            if hasattr(api_data, field):
+                setattr(api_data, field, None)
+
+        if context.service == "gateway" and context.include_nulls_for_update:
             for field in ("organization", "credential"):
                 if field in user_unset_fields and hasattr(api_data, field):
                     setattr(api_data, field, None)
@@ -734,7 +749,7 @@ class PlatformService(BaseAPIClient):
             get_idempotency_value = getattr(mixin_class, "get_idempotency_value_from_current_data", None)
             for field in update_op.fields:
                 value = getattr(api_data, field, None)
-                if value is not None:
+                if value is not None and not should_omit_empty_update_string(field, value, update_op.clearable_string_fields):
                     would_update[field] = value
 
             def _current_value(field):
@@ -921,7 +936,7 @@ class PlatformService(BaseAPIClient):
             raise ValueError("No delete operation defined for this resource")
 
         resource_id = ansible_data.id
-        if not resource_id:
+        if not resource_id or (isinstance(resource_id, str) and not str(resource_id).strip()):
             raise ValueError("Resource ID required for delete operation")
 
         path = delete_op.path
@@ -974,7 +989,8 @@ class PlatformService(BaseAPIClient):
                 api_data = mixin_class.from_ansible_data(ansible_data, context)
                 payload = {f: getattr(api_data, f) for f in (get_op.fields or []) if getattr(api_data, f, None) is not None}
                 kwargs["json"] = payload
-            response = self._make_request(method, url, operation="find", resource=mixin_class.__name__, **kwargs)
+            resource = "settings" if self._is_gateway_settings_endpoint(context.service, get_op.path) else mixin_class.__name__
+            response = self._make_request(method, url, operation="find", resource=resource, **kwargs)
             api_result = response.json()
             # Singleton result transforms may depend on original request inputs,
             # such as client-side filters that are never sent to the API.
@@ -1120,11 +1136,7 @@ class PlatformService(BaseAPIClient):
             logger.debug("Calling %s %s", endpoint_op.method, url)
 
             try:
-                # POST operations may create a second resource if a transient
-                # failure occurs after the server has accepted the first request.
-                # Keep them single-attempt; the default retry policy is safe for
-                # reads and idempotent updates/deletes.
-                retry_config = RetryConfig(max_attempts=1) if endpoint_op.method.upper() == "POST" else None
+                retry_config = RetryConfig(max_attempts=1) if endpoint_op.method.upper() in SINGLE_ATTEMPT_METHODS else None
                 response = self._make_request(
                     endpoint_op.method,
                     url,
@@ -1138,6 +1150,16 @@ class PlatformService(BaseAPIClient):
                     self._invalidate_resource_lookup_cache(context.service, endpoint_op.path)
 
             except Exception as e:
+                if endpoint_op.sensitive_payload:
+                    raise APIError.from_sensitive_response(e, op_name) from None
+                if self._is_gateway_settings_endpoint(context.service, endpoint_op.path):
+                    logger.error("Gateway settings API call failed: %s", type(e).__name__)
+                    response = getattr(e, "response", None)
+                    details = getattr(e, "details", None) or {}
+                    status_code = getattr(e, "status_code", None) or getattr(response, "status_code", None) or details.get("status_code")
+                    if status_code is not None:
+                        logger.error("Gateway settings response status: %s", status_code)
+                    raise
                 logger.error("API call failed: %s", e)
                 response = getattr(e, "response", None)
                 details = getattr(e, "details", None) or {}

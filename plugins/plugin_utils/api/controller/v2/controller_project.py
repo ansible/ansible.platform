@@ -35,6 +35,7 @@ class APIControllerProject_v2(BaseTransformMixin):
     scm_delete_on_update: Optional[bool] = None
     scm_track_submodules: Optional[bool] = None
     scm_update_on_launch: Optional[bool] = None
+    galaxy_update_on_launch: Optional[bool] = None
     scm_update_cache_timeout: Optional[int] = None
     allow_override: Optional[bool] = None
     timeout: Optional[int] = None
@@ -62,9 +63,6 @@ class ControllerProjectTransformMixin_v2(BaseTransformMixin):
         name = getattr(ansible_instance, "name", None)
         new_name = getattr(ansible_instance, "new_name", None)
         op = getattr(context, "operation", None) if isinstance(context, TransformContext) else context.get("operation")
-        include_nulls = (
-            getattr(context, "include_nulls_for_update", False) if isinstance(context, TransformContext) else context.get("include_nulls_for_update", False)
-        )
 
         if op == "create":
             api_data["name"] = name or new_name
@@ -144,6 +142,7 @@ class ControllerProjectTransformMixin_v2(BaseTransformMixin):
             "scm_delete_on_update",
             "scm_track_submodules",
             "scm_update_on_launch",
+            "galaxy_update_on_launch",
             "scm_update_cache_timeout",
             "allow_override",
             "timeout",
@@ -151,8 +150,6 @@ class ControllerProjectTransformMixin_v2(BaseTransformMixin):
             val = getattr(ansible_instance, field, None)
             if val is not None:
                 api_data[field] = val
-            elif op == "update" and include_nulls and field == "description":
-                api_data[field] = ""
 
         # Read-only from API (for building URL in execute)
         for field in ("id",):
@@ -179,6 +176,7 @@ class ControllerProjectTransformMixin_v2(BaseTransformMixin):
             "timeout",
             "organization",
             "scm_update_on_launch",
+            "galaxy_update_on_launch",
             "scm_update_cache_timeout",
             "allow_override",
             "default_environment",
@@ -301,6 +299,7 @@ class ControllerProjectTransformMixin_v2(BaseTransformMixin):
             scm_delete_on_update=api_data.get("scm_delete_on_update"),
             scm_track_submodules=api_data.get("scm_track_submodules"),
             scm_update_on_launch=api_data.get("scm_update_on_launch"),
+            galaxy_update_on_launch=api_data.get("galaxy_update_on_launch"),
             scm_update_cache_timeout=api_data.get("scm_update_cache_timeout"),
             allow_override=api_data.get("allow_override"),
             timeout=api_data.get("timeout"),

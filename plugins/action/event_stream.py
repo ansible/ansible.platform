@@ -32,13 +32,6 @@ class ActionModule(BaseResourceActionPlugin):
 
     _LEGACY_REFERENCE_FIELDS = {"credential": "credential_name", "organization": "organization_name"}
 
-    _DEPRECATED_FIELDS = {
-        "event_stream_type": (
-            "The event_stream_type parameter is deprecated and will be removed in version 3.0.0.",
-            "3.0.0",
-        ),
-    }
-
     # credential_name and organization_name are FK fields whose values can
     # change via update.  Suppress the non-digit-name vs digit-string skip
     # in _should_update() so genuine FK changes trigger the update path.
@@ -53,10 +46,10 @@ class ActionModule(BaseResourceActionPlugin):
 
         Returns:
             dict: Prepared inputs with forward_events omitted when it was not
-                explicitly set for a non-enforced task.
+                explicitly set.
         """
         prepared = super()._prepare_action(tmp, task_vars)
-        if prepared["validated_params"].get("state", "present") != "enforced" and "forward_events" not in self._task.args:
+        if "forward_events" not in self._task.args:
             prepared["resource_data"].pop("forward_events", None)
         return prepared
 

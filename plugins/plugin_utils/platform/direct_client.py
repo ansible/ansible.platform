@@ -11,6 +11,7 @@ import json
 import logging
 import re
 import threading
+import traceback
 from typing import Any, Dict, Optional
 from urllib.parse import urljoin, urlparse
 
@@ -26,8 +27,8 @@ from .config import GatewayConfig
 from .credential_manager import get_credential_manager
 from .exceptions import APIError, AuthenticationError, format_error_response_body
 from .idempotency import canonical_json_object
-from .retry import RetryConfig, retry_on_failure
-from .types import TransformContext, build_endpoint_request
+from .retry import SINGLE_ATTEMPT_METHODS, RetryConfig, retry_on_failure
+from .types import TransformContext, build_endpoint_request, should_omit_empty_update_string
 
 logger = logging.getLogger(__name__)
 
@@ -269,13 +270,14 @@ class DirectHTTPClient(BaseAPIClient):
         """Send a request, applying the configured policy to eligible methods."""
         policy = retry_config if retry_config is not None else self.retry_config
         send = self._request_with_auth_recovery
-        if policy is not None and policy.max_attempts > 1 and method.upper() != "POST":
-            # HTTP status errors are already classified by the transport.
+        if policy is not None and policy.max_attempts > 1 and method.upper() not in SINGLE_ATTEMPT_METHODS:
             network_errors = (AnsibleConnectionError, ConnectionError, TimeoutError, URLError)
             send = retry_on_failure(config=policy, retryable_exceptions=network_errors)(send)
         return send(method, url, operation=operation, resource=resource, **kwargs)
 
-    def _request_with_auth_recovery(self, method: str, url: str, operation: str = "http_request", resource: str = "unknown", **kwargs):
+    def _request_with_auth_recovery(
+        self, method: str, url: str, operation: str = "http_request", resource: str = "unknown", *, sensitive_payload: bool = False, **kwargs
+    ):
         """
         Send one HTTP request with authentication recovery for a 401.
 
@@ -284,6 +286,7 @@ class DirectHTTPClient(BaseAPIClient):
             url: Request URL
             operation: Operation name for error context
             resource: Resource type for error context
+            sensitive_payload: Suppress raw exception details for protected requests.
             **kwargs: Additional arguments for requests method
 
         Returns:
@@ -347,17 +350,24 @@ class DirectHTTPClient(BaseAPIClient):
                 logger.info("DirectHTTPClient: Response received: status=%s", status)
             except BaseException as open_err:
                 # Catch ALL exceptions including SystemExit, KeyboardInterrupt, etc.
-                logger.error("DirectHTTPClient: session.open() raised exception: %s: %s", type(open_err).__name__, open_err)
-                import traceback
-
-                logger.error("DirectHTTPClient: session.open() traceback: %s", traceback.format_exc())
+                if resource == "settings":
+                    logger.error("DirectHTTPClient: settings request failed: %s", type(open_err).__name__)
+                elif not sensitive_payload:
+                    logger.error("DirectHTTPClient: session.open() raised exception: %s: %s", type(open_err).__name__, open_err)
+                    logger.error("DirectHTTPClient: session.open() traceback: %s", traceback.format_exc())
                 # Re-raise to let upper-level handlers deal with it
                 raise
         except SSLValidationError as ssl_err:
-            logger.error("DirectHTTPClient: SSL validation error: %s", ssl_err)
+            if resource == "settings":
+                logger.error("DirectHTTPClient: settings request failed: %s", type(ssl_err).__name__)
+            elif not sensitive_payload:
+                logger.error("DirectHTTPClient: SSL validation error: %s", ssl_err)
             raise
         except AnsibleConnectionError as con_err:
-            logger.error("DirectHTTPClient: Connection error: %s", con_err)
+            if resource == "settings":
+                logger.error("DirectHTTPClient: settings request failed: %s", type(con_err).__name__)
+            elif not sensitive_payload:
+                logger.error("DirectHTTPClient: Connection error: %s", con_err)
             raise
         except HTTPError as he:
             # Ansible's Request.open() raises HTTPError for 4xx/5xx responses
@@ -419,10 +429,11 @@ class DirectHTTPClient(BaseAPIClient):
                 status_code=he.code,
             )
         except Exception as e:
-            logger.error("DirectHTTPClient: HTTP request failed: %s", e)
-            import traceback
-
-            logger.error("DirectHTTPClient: Traceback: %s", traceback.format_exc())
+            if resource == "settings":
+                logger.error("DirectHTTPClient: settings request failed: %s", type(e).__name__)
+            elif not sensitive_payload:
+                logger.error("DirectHTTPClient: HTTP request failed: %s", e)
+                logger.error("DirectHTTPClient: Traceback: %s", traceback.format_exc())
             raise
 
         # Success - return the response
@@ -775,18 +786,12 @@ class DirectHTTPClient(BaseAPIClient):
         if not endpoint.startswith("/api/") and not endpoint.endswith("/"):
             endpoint = f"{endpoint}/"
         url = self._build_url(endpoint, query_params, service=service)
-        response = self._make_request("GET", url, operation="search", resource=endpoint)
-        try:
-            response_body = response.read()
-            response_data = json.loads(response_body) if response_body else {}
-        except Exception:
-            # Callers with return_all=True (e.g. manage_associations) diff this
-            # result's "results" against desired state to decide what to
-            # associate/disassociate — silently treating a parse failure as an
-            # empty page would make that diff wrong. Fail loudly instead.
-            if return_all:
-                raise
-            response_data = {}
+        request_path = urlparse(url).path
+        request_service = request_path.split("/", maxsplit=3)[2] if request_path.startswith("/api/") else service
+        resource = "settings" if self._is_gateway_settings_endpoint(request_service, request_path) else endpoint
+        response = self._make_request("GET", url, operation="search", resource=resource)
+        response_body = response.read()
+        response_data = json.loads(response_body) if response_body else {}
 
         if not return_all:
             return response_data
@@ -801,7 +806,10 @@ class DirectHTTPClient(BaseAPIClient):
             # AAP components may return pagination links as relative paths.
             # Request.open() requires an absolute URL, so resolve against the gateway.
             next_url = urljoin(self.base_url, response_data["next"])
-            response = self._make_request("GET", next_url, operation="search", resource=endpoint)
+            next_path = urlparse(next_url).path
+            next_service = next_path.split("/", maxsplit=3)[2] if next_path.startswith("/api/") else service
+            next_resource = "settings" if self._is_gateway_settings_endpoint(next_service, next_path) else endpoint
+            response = self._make_request("GET", next_url, operation="search", resource=next_resource)
             response_body = response.read()
             response_data = json.loads(response_body) if response_body else {}
             all_results.extend(response_data.get("results", []))
@@ -868,7 +876,8 @@ class DirectHTTPClient(BaseAPIClient):
         # Load version-appropriate classes (shared layer)
         AnsibleClass, APIClass, MixinClass = self.loader.load_classes_for_module(module_name, service_version)
         ansible_data_dict = dict(ansible_data_dict)
-        # Pop action-only flags before building dataclass (action sets _platform_enforced for enforced state)
+        # Pop action-only flags before building the resource dataclass.
+        explicit_null_fields = frozenset(ansible_data_dict.pop("_platform_explicit_nulls", ()))
         include_nulls = ansible_data_dict.pop("_platform_enforced", False)
         force_update = ansible_data_dict.pop("_platform_force_update", False)
         check_mode = ansible_data_dict.pop("_platform_check_mode", False)
@@ -887,6 +896,7 @@ class DirectHTTPClient(BaseAPIClient):
             service=service,
             operation=operation,
             include_nulls_for_update=include_nulls,
+            explicit_null_fields=explicit_null_fields,
             force_update=force_update,
             check_mode=check_mode,
         )
@@ -917,7 +927,8 @@ class DirectHTTPClient(BaseAPIClient):
             return result
 
         except Exception as e:
-            logger.error("Operation %s on %s failed: %s", operation, module_name, e)
+            error_detail = type(e).__name__ if module_name == "settings" else e
+            logger.error("Operation %s on %s failed: %s", operation, module_name, error_detail)
             raise
 
     # CRUD operation methods (shared logic - same as PlatformService)
@@ -927,15 +938,13 @@ class DirectHTTPClient(BaseAPIClient):
     def _create_resource(self, ansible_data: Any, mixin_class: type, context: TransformContext) -> dict:
         """Create resource with transformation."""
         # FORWARD TRANSFORM: Ansible -> API
-        logger.info("DirectHTTPClient: Forward transform for %s: %s", mixin_class.__name__, ansible_data)
+        logger.info("DirectHTTPClient: Forward transform for %s", mixin_class.__name__)
         api_data = mixin_class.from_ansible_data(ansible_data, context)
-        logger.info("DirectHTTPClient: API data for %s: %s", mixin_class.__name__, api_data)
         # Get endpoint operations from mixin
         operations = self._create_update_endpoint_operations(mixin_class, ansible_data)
         logger.info("DirectHTTPClient: Operations for %s: %s", mixin_class.__name__, operations)
         # Execute operations (potentially multi-endpoint)
         api_result = self._execute_operations(operations, api_data, context, required_for="create")
-        logger.info("DirectHTTPClient: API result for %s: %s", mixin_class.__name__, api_result)
 
         # REVERSE TRANSFORM: API -> Ansible
         if api_result:
@@ -945,7 +954,6 @@ class DirectHTTPClient(BaseAPIClient):
 
             ansible_result = asdict(ansible_instance)
             ansible_result["changed"] = True
-            logger.info("DirectHTTPClient: Ansible result for %s: %s", mixin_class.__name__, ansible_result)
             return ansible_result
 
         return {"changed": True}
@@ -985,10 +993,10 @@ class DirectHTTPClient(BaseAPIClient):
             missing = ", ".join(sorted(missing_required_fields))
             raise ValueError("Cannot update resource: required update field(s) unavailable from task and current resource data: %s" % missing)
 
-        fields_to_null = set()
+        fields_to_null = set(context.explicit_null_fields)
         if hasattr(mixin_class, "get_fields_to_null_for_update"):
             candidate_fields = mixin_class.get_fields_to_null_for_update(api_data, context)
-            fields_to_null = {field for field in candidate_fields if getattr(api_data, field, None) is None}
+            fields_to_null.update(field for field in candidate_fields if getattr(api_data, field, None) is None)
 
         # Pre-PATCH idempotency check: compare only the fields we'd update.
         # Timestamps (modified, created, url) change on every PATCH so they
@@ -1000,7 +1008,7 @@ class DirectHTTPClient(BaseAPIClient):
             get_idempotency_value = getattr(mixin_class, "get_idempotency_value_from_current_data", None)
             for field in update_op.fields:
                 value = getattr(api_data, field, None)
-                if value is not None:
+                if value is not None and not should_omit_empty_update_string(field, value, update_op.clearable_string_fields):
                     would_update[field] = value
 
             def _current_value(field):
@@ -1053,7 +1061,7 @@ class DirectHTTPClient(BaseAPIClient):
         """Delete resource."""
         # Get the resource ID
         resource_id = getattr(ansible_data, "id", None)
-        if not resource_id:
+        if not resource_id or (isinstance(resource_id, str) and not str(resource_id).strip()):
             raise ValueError("Resource ID required for delete operation")
 
         # Get endpoint operations from mixin
@@ -1102,7 +1110,8 @@ class DirectHTTPClient(BaseAPIClient):
             url = self._build_url(get_op.path, service=context.service, api_version=context.api_version)
             with self._lock:
                 self._http_request_count += 1
-            request_kwargs = {"operation": "find", "resource": mixin_class.__name__}
+            resource = "settings" if self._is_gateway_settings_endpoint(context.service, get_op.path) else mixin_class.__name__
+            request_kwargs = {"operation": "find", "resource": resource}
             if get_op.method.upper() == "POST" and get_op.fields:
                 api_data = mixin_class.from_ansible_data(ansible_data, context)
                 request_kwargs["json"] = {f: getattr(api_data, f) for f in get_op.fields if getattr(api_data, f, None) is not None}
@@ -1210,8 +1219,6 @@ class DirectHTTPClient(BaseAPIClient):
                 logger.info("DirectHTTPClient: Response for %s: %s", mixin_class.__name__, response)
             except Exception as req_e:
                 logger.error("DirectHTTPClient: _make_request for find raised exception: %s", req_e)
-                import traceback
-
                 logger.error("DirectHTTPClient: _make_request for find traceback: %s", traceback.format_exc())
                 raise
             # Parse response - Ansible's Request response uses .read() to get body
@@ -1221,8 +1228,7 @@ class DirectHTTPClient(BaseAPIClient):
             except Exception as e:
                 logger.error("DirectHTTPClient: Failed to parse response: %s", e)
                 response_data = {}
-        results = response_data.get("results", [])
-        logger.info("DirectHTTPClient: Results for %s: %s", mixin_class.__name__, results)
+        logger.info("DirectHTTPClient: Received list response for %s", mixin_class.__name__)
         response_data = mixin_class.filter_find_results(response_data, find_api_data, lookup_field, lookup_value)
         api_data = mixin_class.select_find_result(response_data, lookup_field, lookup_value)
         # Some list endpoints omit fields needed for idempotency comparisons.
@@ -1235,7 +1241,6 @@ class DirectHTTPClient(BaseAPIClient):
             if full_body:
                 api_data = json.loads(full_body)
         ansible_instance = mixin_class.from_api(api_data, context)
-        logger.info("DirectHTTPClient: Ansible instance for %s: %s", mixin_class.__name__, ansible_instance)
         from dataclasses import asdict
 
         return asdict(ansible_instance)
@@ -1284,22 +1289,37 @@ class DirectHTTPClient(BaseAPIClient):
                 logger.info("DirectHTTPClient: Skipping secondary operation %s (no data to send)", op_name)
                 continue
 
+            resource = "settings" if self._is_gateway_settings_endpoint(context.service, endpoint_op.path) else None
+            if resource is None:
+                resource = endpoint_op.path.split("/")[-2] if "/" in endpoint_op.path else "unknown"
+
             try:
                 # Increment HTTP request counter (thread-safe)
                 with self._lock:
                     self._http_request_count += 1
+                request_options = {"sensitive_payload": True} if endpoint_op.sensitive_payload else {}
                 response = self._make_request(
                     endpoint_op.method,
                     url,
                     json=request_data,
                     operation=op_name,
-                    resource=endpoint_op.path.split("/")[-2] if "/" in endpoint_op.path else "unknown",
+                    resource=resource,
+                    **request_options,
                 )
 
                 if endpoint_op.method.upper() in {"POST", "PUT", "PATCH", "DELETE"}:
                     self._invalidate_resource_lookup_cache(context.service, endpoint_op.path)
 
             except Exception as e:
+                if endpoint_op.sensitive_payload:
+                    raise APIError.from_sensitive_response(e, op_name) from None
+                if self._is_gateway_settings_endpoint(context.service, endpoint_op.path):
+                    logger.error("DirectHTTPClient: Gateway settings API call failed: %s", type(e).__name__)
+                    response = getattr(e, "response", None)
+                    status = getattr(e, "status_code", None) or getattr(response, "status", getattr(response, "code", None))
+                    if status is not None:
+                        logger.error("DirectHTTPClient: Gateway settings response status: %s", status)
+                    raise
                 logger.error("DirectHTTPClient: API call failed: %s", e)
                 if hasattr(e, "code"):
                     logger.error("Response status: %s", e.code)
@@ -1361,7 +1381,10 @@ class DirectHTTPClient(BaseAPIClient):
         if retry_config is not None:
             kwargs["retry_config"] = retry_config
 
-        response = self._make_request(method.upper(), url, operation="direct_request", resource=path, **kwargs)
+        request_path = urlparse(url).path
+        request_service = request_path.split("/", maxsplit=3)[2] if request_path.startswith("/api/") else "gateway"
+        resource = "settings" if self._is_gateway_settings_endpoint(request_service, request_path) else path
+        response = self._make_request(method.upper(), url, operation="direct_request", resource=resource, **kwargs)
         try:
             response_body = response.read()
             return json.loads(response_body) if response_body else {}

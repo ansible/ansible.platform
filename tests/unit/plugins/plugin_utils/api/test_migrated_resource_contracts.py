@@ -8,12 +8,15 @@ test does not call the client's private CRUD or request-building helpers.
 from __future__ import annotations
 
 import json
+import logging
 import threading
+import traceback
 import unittest
 import uuid
 from unittest.mock import MagicMock
 from urllib.parse import urlencode
 
+import pytest
 from ansible_collections.ansible.platform.plugins.plugin_utils.manager.platform_manager import PlatformService
 from ansible_collections.ansible.platform.plugins.plugin_utils.platform.direct_client import DirectHTTPClient
 from ansible_collections.ansible.platform.plugins.plugin_utils.platform.exceptions import APIError
@@ -54,7 +57,7 @@ CREATE_CONTRACTS = (
     ("controller_credential_type", "/api/controller/v2/credential_types/", {"name": "Contract Resource"}, {"name": "Contract Resource", "managed": False}),
     ("controller_project", "/api/controller/v2/projects/", {"name": "Contract Resource"}, {"name": "Contract Resource"}),
     (
-        "credential_input_source",
+        "controller_credential_input_source",
         "/api/controller/v2/credential_input_sources/",
         {"input_field_name": "password", "target_credential": "1", "source_credential": "2"},
         {"input_field_name": "password", "target_credential": 1, "source_credential": 2},
@@ -111,7 +114,7 @@ DELETE_PATHS = {
     "controller_credential": "/api/controller/v2/credentials/42/",
     "controller_credential_type": "/api/controller/v2/credential_types/42/",
     "controller_project": "/api/controller/v2/projects/42/",
-    "credential_input_source": "/api/controller/v2/credential_input_sources/42/",
+    "controller_credential_input_source": "/api/controller/v2/credential_input_sources/42/",
     "decision_environment": "/api/eda/v1/decision-environments/42/",
     "eda_controller_token": "/api/eda/v1/users/me/awx-tokens/42/",
     "eda_credential": "/api/eda/v1/eda-credentials/42/",
@@ -137,7 +140,7 @@ FIND_QUERY_PARAMETERS = {
     "controller_credential": {"name": "Contract Resource", "credential_type": 1},
     "controller_credential_type": {"name": "Contract Resource"},
     "controller_project": {"name": "Contract Resource"},
-    "credential_input_source": {"input_field_name": "password", "target_credential": 1},
+    "controller_credential_input_source": {"input_field_name": "password", "target_credential": 1},
     "decision_environment": {"name": "Contract Resource"},
     "eda_controller_token": {"name": "Contract Resource"},
     "eda_credential": {"name": "Contract Resource"},
@@ -163,7 +166,7 @@ UPDATE_CHANGE_CONTRACTS = {
     "controller_credential": ({"new_name": "Updated Contract Resource"}, {"name": "Updated Contract Resource", "credential_type": 1}),
     "controller_credential_type": ({"new_name": "Updated Contract Resource"}, {"name": "Updated Contract Resource"}),
     "controller_project": ({"new_name": "Updated Contract Resource"}, {"name": "Updated Contract Resource"}),
-    "credential_input_source": (
+    "controller_credential_input_source": (
         {"input_field_name": "updated_password"},
         {"input_field_name": "updated_password", "target_credential": 1, "source_credential": 2},
     ),
@@ -265,6 +268,37 @@ def _update_responder(client_mode: str, current: dict, patch_response: dict | No
         return _response(current, direct=False)
 
     return respond
+
+
+@pytest.mark.parametrize(
+    "client_mode,operation",
+    [("direct", "create"), ("direct", "update"), ("persistent", "create"), ("persistent", "update")],
+)
+def test_notification_write_omits_sensitive_api_error_response(client_mode, operation, caplog):
+    client = _client(client_mode)
+    header = "synthetic-notification-header"
+    configuration = {"headers": {"X-Test-Header": header}}
+    data = {"name": "Contract Resource", "notification_type": "webhook", "notification_configuration": configuration}
+    error = APIError(
+        f"Controller validation failed for {header}",
+        status_code=400,
+        details={"response_body": json.dumps({"notification_configuration": configuration})},
+    )
+    if operation == "create":
+        client._make_request.side_effect = error
+    else:
+        data["id"] = 42
+        current = dict(data, notification_configuration={"headers": {"X-Test-Header": "previous"}})
+        client._make_request.side_effect = _update_responder(client_mode, current, patch_error=error)
+
+    with caplog.at_level(logging.INFO), pytest.raises(APIError) as raised:
+        client.execute(operation, "notification_template", data)
+
+    safe_error = raised.value
+    error_output = "\n".join((json.dumps(safe_error.to_dict()), "".join(traceback.format_exception(safe_error)), caplog.text))
+    assert (safe_error.status_code, str(safe_error)) == (400, f"API request failed: HTTP 400 | Operation: {operation}")
+    assert header not in error_output
+    assert client._make_request.call_args.kwargs["json"]["notification_configuration"] == configuration
 
 
 class TestMigratedCreateRequestContracts(unittest.TestCase):
@@ -428,7 +462,10 @@ class TestMigratedRequestErrors(unittest.TestCase):
                     with self.assertRaises(APIError) as raised:
                         client.execute("create", module_name, dict(ansible_data))
 
-                    self.assertIs(raised.exception, error)
+                    if module_name == "notification_template":
+                        self.assertEqual(raised.exception.operation, "create")
+                    else:
+                        self.assertIs(raised.exception, error)
 
     def test_delete_treats_missing_resource_as_noop_and_propagates_other_errors(self):
         create_fixtures = {contract[0]: contract[2] for contract in CREATE_CONTRACTS}
@@ -476,7 +513,10 @@ class TestMigratedRequestErrors(unittest.TestCase):
                     with self.assertRaises(APIError) as raised:
                         client.execute("update", module_name, {**ansible_data, **changes, "id": 42})
 
-                    self.assertIs(raised.exception, error)
+                    if module_name == "notification_template":
+                        self.assertEqual(raised.exception.status_code, 500)
+                    else:
+                        self.assertIs(raised.exception, error)
 
     def test_custom_endpoint_errors_propagate(self):
         error_cases = (

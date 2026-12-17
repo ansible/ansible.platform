@@ -17,6 +17,7 @@ from ....platform.types import EndpointOperation, TransformContext
 logger = logging.getLogger(__name__)
 
 BASE_PATH = "/api/controller/v2/workflow_job_templates/"
+CLEARABLE_STRING_FIELDS = frozenset({"description", "scm_branch", "limit", "job_tags", "skip_tags"})
 
 
 @dataclass
@@ -64,9 +65,6 @@ class WorkflowJobTemplateTransformMixin_v2(BaseTransformMixin):
         name = getattr(ansible_instance, "name", None)
         new_name = getattr(ansible_instance, "new_name", None)
         op = getattr(context, "operation", None) if isinstance(context, TransformContext) else context.get("operation")
-        include_nulls = (
-            getattr(context, "include_nulls_for_update", False) if isinstance(context, TransformContext) else context.get("include_nulls_for_update", False)
-        )
 
         if op == "create":
             api_data["name"] = name or new_name
@@ -131,8 +129,6 @@ class WorkflowJobTemplateTransformMixin_v2(BaseTransformMixin):
             val = getattr(ansible_instance, field, None)
             if val is not None:
                 api_data[field] = val
-            elif op == "update" and include_nulls and field == "description":
-                api_data[field] = ""
 
         # extra_vars: already normalized to JSON string by __post_init__
         extra_vars = getattr(ansible_instance, "extra_vars", None)
@@ -206,6 +202,7 @@ class WorkflowJobTemplateTransformMixin_v2(BaseTransformMixin):
                 path_params=["id"],
                 required_for="update",
                 order=1,
+                clearable_string_fields=CLEARABLE_STRING_FIELDS,
             ),
             "delete": EndpointOperation(
                 path="/api/controller/v2/workflow_job_templates/{id}/",

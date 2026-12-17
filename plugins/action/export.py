@@ -266,7 +266,8 @@ RESOURCE_FIELDS_TO_SKIP = {
     "authenticators": frozenset({"slug"}),
     "credentials": frozenset({"cloud", "kind", "kubernetes"}),
     "instance_groups": frozenset({"policy_instance_list", "instances"}),
-    "users": frozenset({"authenticator_uid", "authenticators"}),
+    "job_templates": frozenset({"credential", "vault_credential"}),
+    "users": frozenset({"authenticator_uid", "authenticators", "organization_ids", "is_platform_auditor"}),
 }
 
 
@@ -306,7 +307,14 @@ class ActionModule(BaseResourceActionPlugin):
             name_cache = {} if not all_requested and selected == {"workflow_job_templates"} else self._build_name_cache(manager, max_objects)
 
             assets = {}
-            non_restorable = {"tokens": [], "authenticators": [], "authenticator_maps": [], "credentials": [], "notification_templates": []}
+            non_restorable = {
+                "tokens": [],
+                "authenticators": [],
+                "authenticator_maps": [],
+                "credentials": [],
+                "notification_templates": [],
+                "role_definitions": [],
+            }
             self._non_restorable_role_assignments = []
             for res_type, endpoint, id_field in EXPORTABLE_RESOURCES:
                 filter_values = validated_params.get(res_type)
@@ -334,6 +342,21 @@ class ActionModule(BaseResourceActionPlugin):
                     if incomplete:
                         non_restorable[res_type] = incomplete
                         exported = [item for item in exported if "non_restorable_reason" not in item]
+                if res_type == "role_definitions":
+                    restorable = []
+                    for item in exported:
+                        if item.get("content_type") is None:
+                            non_restorable[res_type].append(
+                                {
+                                    **item,
+                                    "non_restorable_reason": (
+                                        "Global or system-managed role definitions have no content_type and are expected to exist in the target role catalog."
+                                    ),
+                                }
+                            )
+                        else:
+                            restorable.append(item)
+                    exported = restorable
                 if res_type in ("authenticators", "credentials", "notification_templates"):
                     restorable = []
                     field = {"authenticators": "configuration", "credentials": "inputs", "notification_templates": "notification_configuration"}[res_type]
@@ -700,10 +723,6 @@ class ActionModule(BaseResourceActionPlugin):
             if resource_type == "users" and key == "associated_authenticators":
                 authenticator_cache = name_cache.get("api/gateway/v1/authenticators/", {})
                 cleaned[key] = {"name:%s" % authenticator_cache.get(int(auth_id), auth_id): data for auth_id, data in (value or {}).items()}
-                continue
-            if key == "organization_ids":
-                organization_cache = name_cache.get(GATEWAY_ORGANIZATION_ENDPOINT, {})
-                cleaned["organizations"] = [str(organization_cache.get(org_id, org_id)) for org_id in (value or [])]
                 continue
             if key in STRIP_FIELDS and key not in RESOURCE_FIELDS_TO_PRESERVE.get(resource_type, frozenset()):
                 continue

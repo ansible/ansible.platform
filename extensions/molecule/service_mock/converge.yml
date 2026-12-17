@@ -5,6 +5,11 @@
   gather_facts: false
   vars:
     gateway_hostname: "http://127.0.0.1:8000"
+    manager_socket_directories:
+      - /tmp/ap
+      - >-
+        {{ lookup('ansible.builtin.pipe', (ansible_playbook_python | quote) ~
+           ' -c "import tempfile; print(tempfile.gettempdir())"') }}/ansible_platform
   tasks:
     - name: Wait for mock Gateway health endpoint
       ansible.builtin.uri:
@@ -18,19 +23,21 @@
       vars:
         ansible_connection: local
 
-    - name: Ensure /tmp/ap directory exists
+    - name: Ensure manager socket directories exist
       ansible.builtin.file:
-        path: /tmp/ap
+        path: "{{ item }}"
         state: directory
-        mode: "0755"
+        mode: "0700"
+      loop: "{{ manager_socket_directories }}"
       vars:
         ansible_connection: local
 
-    - name: Create manager survive flag (Molecule keeps manager alive across phases)
+    - name: Keep managers alive between Molecule phases
       ansible.builtin.file:
-        path: /tmp/ap/.survive
+        path: "{{ item }}/.survive"
         state: touch
         mode: "0600"
+      loop: "{{ manager_socket_directories }}"
       vars:
         ansible_connection: local
 

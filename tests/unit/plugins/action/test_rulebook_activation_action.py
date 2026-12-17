@@ -69,6 +69,8 @@ class TestRulebookActivationAction(unittest.TestCase):
                 "event_streams": {},
                 "log_level": {"default": "error"},
                 "enable_persistence": {"type": "bool", "default": False},
+                "skip_audit_events": {"type": "bool"},
+                "rule_engine_credential": {},
                 "rule_engine_credential_id": {},
                 "restart_on_project_update": {"type": "bool", "default": False},
                 "state": {"default": "present"},
@@ -84,6 +86,28 @@ class TestRulebookActivationAction(unittest.TestCase):
                     with patch.object(action, "_validate_data", return_value=validation):
                         with patch.object(action, "_get_or_spawn_manager", return_value=(manager, None)):
                             return action.run(task_vars={})
+
+    def test_legacy_reference_options_count_as_activation_update_fields(self):
+        action = self._make_action()
+        action._task.args = {"project": "project-name"}
+
+        self.assertTrue(action._has_activation_update_fields({"project_name": {"aliases": ["project"]}}))
+
+    def test_state_task_applies_credential_and_token_aliases(self):
+        for alias, canonical, value in (("credentials", "eda_credentials", ["12"]), ("token", "awx_token_name", "23")):
+            with self.subTest(alias=alias):
+                action = self._make_action()
+                action._task.args = {"name": "test-activation", "state": "disabled", alias: value}
+                manager = self._make_manager(find_result={"id": 42, "name": "test-activation", "is_enabled": False})
+
+                with patch.object(ActionBase, "run", return_value={}), patch.object(action, "_get_or_spawn_manager", return_value=(manager, None)):
+                    result = action.run(task_vars={})
+
+                self.assertFalse(result["failed"])
+                self.assertTrue(result["changed"])
+                update_call = next(call for call in manager.execute.call_args_list if call.kwargs.get("operation") == "update")
+                self.assertEqual(update_call.kwargs["ansible_data"][canonical], value)
+                manager.direct_request.assert_not_called()
 
     def test_legacy_enabled_maps_to_state(self):
         action = self._make_action()
@@ -217,6 +241,69 @@ class TestRulebookActivationAction(unittest.TestCase):
         self.assertEqual(call_args[0][0], "POST")
         self.assertIn("enable", call_args[0][1])
 
+    def test_activation_options_are_applied_before_enabling(self):
+        """Save the requested configuration while the activation is disabled."""
+        action = self._make_action()
+        manager = self._make_manager(find_result={"id": 42, "name": "test-activation", "is_enabled": False})
+
+        result = self._run_action(
+            action,
+            manager,
+            {
+                "name": "test-activation",
+                "state": "enabled",
+                "restart": False,
+                "skip_audit_events": True,
+            },
+            provided_args={"name": "test-activation", "state": "enabled", "skip_audit_events": True},
+        )
+
+        self.assertFalse(result["failed"])
+        self.assertTrue(result["changed"])
+        manager.direct_request.assert_called_once()
+        update_call = next(call for call in manager.execute.call_args_list if call.kwargs.get("operation") == "update")
+        update_data = update_call.kwargs["ansible_data"]
+        self.assertEqual((update_data["skip_audit_events"], update_data["is_enabled"]), (True, False))
+        self.assertEqual(
+            [(call[0], call.kwargs.get("operation")) for call in manager.method_calls if call[0] in ("execute", "direct_request")],
+            [("execute", "find"), ("execute", "update"), ("direct_request", None)],
+        )
+
+    def test_invalid_activation_options_do_not_enable_existing_activation(self):
+        """A failed credential lookup prevents the state transition."""
+        action = self._make_action()
+        manager = self._make_manager(find_result={"id": 42, "name": "test-activation", "is_enabled": False})
+        manager.lookup_resource_id.side_effect = ValueError("Rule engine credential not found")
+        args = {"name": "test-activation", "state": "enabled", "rule_engine_credential": "missing"}
+
+        result = self._run_action(action, manager, args, provided_args=args)
+
+        self.assertTrue(result["failed"])
+        self.assertIn("Rule engine credential not found", result["msg"])
+        manager.direct_request.assert_not_called()
+
+    def test_state_option_applies_other_options_without_transition(self):
+        """Explicit options are updated even when the requested state is unchanged."""
+        action = self._make_action()
+        manager = self._make_manager(find_result={"id": 42, "name": "test-activation", "is_enabled": True, "skip_audit_events": False})
+
+        result = self._run_action(
+            action,
+            manager,
+            {
+                "name": "test-activation",
+                "state": "enabled",
+                "restart": False,
+                "skip_audit_events": True,
+            },
+            provided_args={"name": "test-activation", "state": "enabled", "skip_audit_events": True},
+        )
+
+        self.assertFalse(result["failed"])
+        self.assertTrue(result["changed"])
+        manager.direct_request.assert_not_called()
+        self.assertTrue(any(call.kwargs.get("operation") == "update" for call in manager.execute.call_args_list))
+
     def test_enable_already_enabled_activation(self):
         """No-op when enabling an already enabled activation."""
         action = self._make_action()
@@ -348,6 +435,37 @@ class TestRulebookActivationAction(unittest.TestCase):
                     (create["operation"], create["ansible_data"].get("project_name"), result.get("warnings", [])),
                     ("create", expected_project, warnings),
                 )
+
+    def test_update_compares_rule_engine_credential_name_and_id(self):
+        action = self._make_action()
+        manager = self._make_manager(
+            find_result={
+                "id": 42,
+                "name": "test-activation",
+                "is_enabled": True,
+                "rule_engine_credential_id": 2,
+                "skip_audit_events": False,
+            }
+        )
+        manager.lookup_resource_id.return_value = 2
+
+        self.assertFalse(
+            action._activation_update_differs(
+                manager,
+                {
+                    "name": "test-activation",
+                    "rule_engine_credential": "_DEFAULT_EDA_RULE_ENGINE_CREDS",
+                    "skip_audit_events": False,
+                },
+                {
+                    "id": 42,
+                    "name": "test-activation",
+                    "is_enabled": True,
+                    "rule_engine_credential_id": 2,
+                    "skip_audit_events": False,
+                },
+            )
+        )
 
     def test_update_existing_activation_no_changes_is_idempotent(self):
         """An unchanged activation is not PATCHed or reported as changed."""

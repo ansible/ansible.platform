@@ -34,6 +34,10 @@ class TestEdaProjectAction(unittest.TestCase):
                 return 1
             if endpoint == "projects" and find_result and find_result.get("name") == lookup_value:
                 return find_result["id"]
+            if endpoint == "eda-credentials":
+                credential_ids = {"SCM Credential": 42, "Signing Credential": 43}
+                value = str(lookup_value)
+                return int(value) if value.isdigit() else credential_ids[value]
             raise ValueError("Resource '%s' with %s=%s not found" % (endpoint, lookup_field, lookup_value))
 
         manager.lookup_resource_id.side_effect = lookup_resource_id
@@ -73,9 +77,12 @@ class TestEdaProjectAction(unittest.TestCase):
                 "description": {},
                 "url": {},
                 "proxy": {},
-                "credential": {},
+                "credential": {"aliases": ["scm_credential"]},
+                "signature_validation_credential": {},
                 "organization_name": {"aliases": ["organization"]},
                 "scm_branch": {},
+                "scm_refspec": {},
+                "verify_ssl": {"type": "bool"},
                 "state": {},
                 "sync": {"type": "bool"},
                 "wait": {"type": "bool"},
@@ -653,12 +660,37 @@ class TestEdaProjectAction(unittest.TestCase):
         self.assertTrue(result["failed"])
         self.assertIn("Authentication failed", result["msg"])
 
+    def test_signing_credential_comparison_uses_stored_id(self):
+        action = self._make_action()
+        current = {"signature_validation_credential": "36", "signature_validation_credential_id": 37}
+
+        self.assertTrue(action._should_update({"signature_validation_credential": "36"}, current))
+        self.assertFalse(action._should_update({"signature_validation_credential": "37"}, current))
+
+    def test_check_mode_validates_numeric_signing_credential(self):
+        params = {"name": "my-project", "signature_validation_credential": "43"}
+        for matches, failed in (([{"id": 43}], False), ([], True)):
+            with self.subTest(failed=failed):
+                action = self._make_action(check_mode=True)
+                manager = self._make_manager(find_result={"id": 100, "name": "my-project"})
+                manager.search_api.side_effect = None
+                manager.search_api.return_value = {"results": matches}
+
+                result = self._run_action(action, manager, params)
+
+                self.assertIs(result["failed"], failed)
+                if failed:
+                    self.assertIn("Signature validation credential ID 43 was not found", result["msg"])
+                manager.search_api.assert_called_once_with("eda-credentials", query_params={"id": 43}, service="eda")
+                manager.execute.assert_called_once_with(operation="find", module_name="eda_project", ansible_data={"name": "my-project"})
+
     def test_foreign_key_comparison_uses_canonical_ids(self):
         """Names and numeric ID strings identify the same related resources."""
         action = self._make_action()
         manager = MagicMock()
         manager.lookup_resource_id.side_effect = lambda endpoint, lookup_field, value, **kwargs: {
             "SCM Credential": 42,
+            "Signing Credential": 43,
             "Default": 7,
         }[value]
         action._client = manager
@@ -666,14 +698,26 @@ class TestEdaProjectAction(unittest.TestCase):
 
         self.assertFalse(
             action._should_update(
-                {"credential": "SCM Credential", "organization_name": "Default"},
-                {"credential": "42", "organization_name": 7},
+                {
+                    "credential": "SCM Credential",
+                    "signature_validation_credential": "Signing Credential",
+                    "organization_name": "Default",
+                },
+                {"credential": "42", "signature_validation_credential": "43", "organization_name": 7},
             )
         )
         self.assertFalse(
             action._should_update(
-                {"credential": "42", "organization_name": "7"},
-                {"credential": "SCM Credential", "organization_name": "Default"},
+                {
+                    "credential": "42",
+                    "signature_validation_credential": "43",
+                    "organization_name": "7",
+                },
+                {
+                    "credential": "SCM Credential",
+                    "signature_validation_credential": "Signing Credential",
+                    "organization_name": "Default",
+                },
             )
         )
 

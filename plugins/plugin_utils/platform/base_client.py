@@ -97,6 +97,11 @@ class BaseAPIClient(ABC):
                 return fallback
         return self.api_versions[service]
 
+    @staticmethod
+    def _is_gateway_settings_endpoint(service: str, endpoint_path: str) -> bool:
+        """Identify the Gateway settings endpoint for safe error logging."""
+        return service == "gateway" and endpoint_path.rstrip("/").endswith("/settings/all")
+
     @property
     def requests_verify(self):
         """TLS verify parameter for HTTP clients (bool or CA bundle path)."""
@@ -138,9 +143,10 @@ class BaseAPIClient(ABC):
                 cache.pop(key, None)
 
         # Organization helpers use aliases in addition to normal lookup keys.
-        if service == "gateway" and endpoint == "organizations":
+        if endpoint == "organizations":
+            prefix = "org_name:%s:" % service
             for key in tuple(cache):
-                if key.startswith(("org_name:", "org_id:")):
+                if key.startswith(prefix):
                     cache.pop(key, None)
 
     def _normalize_resource_lookup(

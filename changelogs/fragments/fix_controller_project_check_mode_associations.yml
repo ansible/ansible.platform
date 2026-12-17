@@ -1,0 +1,7 @@
+---
+bugfixes:
+  - >-
+    controller_project, job_template, instance - Fix check mode always
+    reporting ``changed: true`` when association, survey, or peer options
+    are specified, even when they already match the current state.
+...

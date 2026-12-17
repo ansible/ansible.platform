@@ -16,6 +16,7 @@
 12. [SECTION 12: Backward-Compatible Flat Keys](#section-12-backward-compatible-flat-keys)
 13. [SECTION 13: The TransformContext Object](#section-13-the-transformcontext-object)
 14. [SECTION 14: Agent Automation Boundary](#section-14-agent-automation-boundary)
+15. [SECTION 15: Gateway Compatibility Decisions](#section-15-gateway-compatibility-decisions)
 
 ---
 
@@ -73,7 +74,7 @@ contract between the collection and playbook authors.
 - Defined as a Python `@dataclass` in `plugins/plugin_utils/ansible_models/`.
 - Field names follow Ansible conventions: `snake_case`, descriptive English names.
 - Optional fields use `Optional[T] = None`.
-- Reference fields (like `organizations`) use the human-readable name (`str`), not the
+- Reference fields (like `AnsibleTeam.organization`) use the human-readable name (`str`), not the
   API's integer ID. Name-to-ID resolution happens inside the transform mixin.
 - Read-only fields returned from the API (`id`, `created`, `modified`, `url`) are
   present as `Optional[int/str] = None` — populated on output, not required on input.
@@ -87,7 +88,7 @@ contract between the collection and playbook authors.
 | **Optional input** | May be provided; defaults to None | `email`, `first_name` |
 | **Read-only output** | Returned by API after creation; not accepted in input | `id`, `created`, `modified` |
 | **Write-only input** | Accepted on create/password-change; never returned | `password` |
-| **Reference** | User provides human name; mixin resolves to ID | `organizations: ["Red Hat"]` |
+| **Reference** | User provides human name; mixin resolves to ID | `AnsibleTeam.organization: "Red Hat"` |
 
 ### Example: `AnsibleUser`
 
@@ -100,8 +101,6 @@ class AnsibleUser:
     last_name: Optional[str] = None
     password: Optional[str] = None  # write-only
     is_superuser: Optional[bool] = None
-    is_platform_auditor: Optional[bool] = None
-    organizations: Optional[List[str]] = None  # org NAMES, not IDs
     associated_authenticators: Optional[Dict[str, Any]] = None
     state: str = "present"
     # read-only, populated from API response:
@@ -112,7 +111,7 @@ class AnsibleUser:
 ```
 
 This class **never changes** even when the Gateway API releases v2 with renamed fields
-or restructured organization association. Playbooks written today work unchanged.
+or restructured endpoints. Playbooks written today work unchanged.
 
 ### Round-Trip Guarantee
 
@@ -148,29 +147,27 @@ class APIUser_v1:
     last_name: Optional[str] = None
     password: Optional[str] = None
     is_superuser: Optional[bool] = None
-    is_platform_auditor: Optional[bool] = None
-    organization_ids: Optional[List[int]] = None  # INTEGER IDs, not names
+    associated_authenticators: Optional[Dict[str, Any]] = None
     id: Optional[int] = None
     created: Optional[str] = None
     modified: Optional[str] = None
     url: Optional[str] = None
 ```
 
-Note the key difference: `AnsibleUser.organizations` is `List[str]` (names).
-`APIUser_v1.organization_ids` is `List[int]` (integers). The transform mixin bridges
-this gap.
+Note the key difference: `AnsibleTeam.organization` is `str` (a name).
+`APITeam_v1.organization` is `int` (an ID). The transform mixin bridges this gap.
 
 ### Versioning Strategy
 
-When Gateway API v2 renames `organization_ids` to `orgs` and adds a new field:
+When Gateway API v2 renames `email` to `email_address` and adds a new field:
 
 ```python
 # api/gateway/v2/user.py — only the differences from v1
 @dataclass
 class APIUser_v2(APIUser_v1):
-    orgs: Optional[List[int]] = None  # renamed
+    email_address: Optional[str] = None  # renamed
     last_login: Optional[str] = None  # new field
-    organization_ids: None = field(  # deprecated
+    email: None = field(  # deprecated
         default=None, repr=False
     )
 ```
@@ -186,13 +183,14 @@ When making an API request, the action plugin sends:
 {
   "username": "alice",
   "email": "alice@example.com",
-  "organization_ids": [1, 2],
   "password": "secretpassword"
 }
 ```
 
-The Ansible model had `organizations: ["Red Hat", "Acme"]`. The mixin resolved those names
-to IDs `[1, 2]` and produced this API payload.
+The mixin copied the Ansible model's fields straight across to produce this API payload —
+no name-to-ID resolution was needed here because none of `user`'s fields are references.
+See the reference-field example above (`AnsibleTeam.organization`) for a case where the
+mixin does resolve a name to an ID before building the payload.
 
 ---
 
@@ -206,7 +204,7 @@ The transform mixin is where all the resource-specific business logic lives. It 
 1. **Field mapping:** Name and type conversion (Ansible ↔ API).
 2. **ID resolution:** Name-to-ID lookups for reference fields.
 3. **Conditional logic:** Don't send password on update unless explicitly changed.
-4. **Null handling:** For state `enforced`, send `""` or explicit null to clear fields.
+4. **Null handling:** For Gateway modules that support `enforced`, send `""` or explicit null to clear supported fields.
 5. **Multi-endpoint orchestration:** Declare secondary endpoints and their ordering.
 
 ### Protocol
@@ -242,23 +240,19 @@ class UserTransformMixin_v1:
 
 Maps the Ansible model to the API model. This is where:
 - Name-to-ID resolution happens (`organization name → organization ID`)
-- Field renaming happens (`organizations → organization_ids`)
+- Field renaming happens when the API's name differs from the Ansible model's
 - Conditional field logic applies (don't send `password` on update unless changed)
-- Null sentinel values are applied for `enforced` state (send `""` to clear a field)
+- Null sentinel values are applied for supported Gateway `enforced` resources (send `""` to clear a field)
 
 ```python
 def from_ansible_data(self, ansible_instance: AnsibleUser, context: TransformContext) -> APIUser_v1:
     params = {}
 
     # Simple field copy (same name, same type)
-    for field in ["username", "email", "first_name", "last_name", "is_superuser", "is_platform_auditor"]:
+    for field in ["username", "email", "first_name", "last_name", "is_superuser"]:
         val = getattr(ansible_instance, field, None)
         if val is not None:
             params[field] = val
-
-    # Name-to-ID resolution
-    if ansible_instance.organizations is not None:
-        params["organization_ids"] = context.manager.lookup_resource_id("organization", ansible_instance.organizations)
 
     # Conditional: don't send empty password
     if ansible_instance.password:
@@ -267,25 +261,31 @@ def from_ansible_data(self, ansible_instance: AnsibleUser, context: TransformCon
     return APIUser_v1(**params)
 ```
 
+`user` has no reference fields of its own, so this example doesn't show name-to-ID resolution.
+`TeamTransformMixin_v1.from_ansible_data` does:
+
+```python
+def from_ansible_data(self, ansible_instance: AnsibleTeam, context: TransformContext) -> APITeam_v1:
+    params = {"name": ansible_instance.name}
+    if ansible_instance.organization is not None:
+        params["organization"] = context.manager.lookup_resource_id("organizations", "name", ansible_instance.organization)
+    return APITeam_v1(**params)
+```
+
 ### Reverse Transform: `from_api`
 
 Maps an API response dict back to the Ansible model. This is where:
-- ID-to-name resolution happens (`organization_id → organization_name`)
+- ID-to-name resolution happens for reference fields (`organization_id → organization_name`)
 - API field names are mapped back to Ansible field names
 - Read-only fields (`id`, `created`, `url`) are populated
 - Write-only fields are explicitly NOT populated
 
 ```python
 def from_api(self, api_data: dict, context: TransformContext) -> AnsibleUser:
-    org_names = []
-    if api_data.get("organization_ids"):
-        org_names = context.manager.lookup_organization_names(api_data["organization_ids"])
-
     return AnsibleUser(
         id=api_data.get("id"),
         username=api_data.get("username"),
         email=api_data.get("email"),
-        organizations=org_names,
         created=api_data.get("created"),
         modified=api_data.get("modified"),
         url=api_data.get("url"),
@@ -322,16 +322,14 @@ def get_endpoint_operations(cls) -> Dict[str, EndpointOperation]:
             method="GET",
             path="/api/gateway/v1/users/",
         ),
-        # Secondary: runs after create, order=2
-        "associate_orgs": EndpointOperation(
-            method="POST",
-            path="/api/gateway/v1/users/{id}/organizations/",
-            operation_type="secondary",
-            depends_on="create",
-            order=2,
-        ),
     }
 ```
+
+`EndpointOperation` also supports `operation_type="secondary"` with `depends_on`/`order`, for
+resources where the Gateway API exposes a true sub-endpoint of the primary resource that must
+be called after the primary CRUD operation completes. `user` doesn't need this — organization
+and auditor-role association are modeled as independent `role_user_assignment` resources
+instead (see `docs/02-action-plugin-pattern.md`, "Associating a User with a Role").
 
 ---
 
@@ -712,7 +710,7 @@ AnsibleUser (from_api)                  ← password is NOT populated (always No
 def from_ansible_data(self, ansible_instance, context):
     params = {}
 
-    for field in ["username", "email", "first_name", "last_name", "is_superuser", "is_platform_auditor"]:
+    for field in ["username", "email", "first_name", "last_name", "is_superuser"]:
         val = getattr(ansible_instance, field, None)
         if val is not None:
             params[field] = val
@@ -742,8 +740,6 @@ def from_api(self, api_data, context):
         first_name=api_data.get("first_name"),
         last_name=api_data.get("last_name"),
         is_superuser=api_data.get("is_superuser"),
-        is_platform_auditor=api_data.get("is_platform_auditor"),
-        organizations=org_names,
         # NOTE: password is NEVER populated from API response
         # Even if api_data contained it (it won't), we don't expose it
         password=None,
@@ -758,7 +754,7 @@ The idempotency check must exclude write-only fields:
 def is_user_idempotent(desired: AnsibleUser, existing: AnsibleUser) -> bool:
     """Compare users, ignoring write-only fields like password."""
     # Compare all fields EXCEPT password
-    fields_to_compare = ["username", "email", "first_name", "last_name", "is_superuser", "is_platform_auditor", "organizations"]
+    fields_to_compare = ["username", "email", "first_name", "last_name", "is_superuser"]
     for field in fields_to_compare:
         if getattr(desired, field) != getattr(existing, field):
             return False
@@ -1049,7 +1045,7 @@ Tells the mixin what operation is being performed:
 | `'update'` | Updating existing resource | May need to compare old vs. new; conditional logic applies |
 | `'delete'` | Deleting resource | Only used in reverse (`from_api`); metadata only |
 | `'find'` | Searching for resource | Reverse transform only; used to match against user query |
-| `'enforced'` | Replacing entire resource | May need to null out fields |
+| `'enforced'` | Replacing an existing supported Gateway resource | May need to null out fields |
 
 ### Check Mode
 
@@ -1122,6 +1118,39 @@ Before merging a transform mixin:
 - [ ] Error messages are actionable (not generic "lookup failed").
 - [ ] Tests cover the common paths: create, update, delete, find.
 - [ ] Tests cover edge cases: missing references, name transitions, null-outs.
+
+---
+
+## SECTION 15: Gateway Compatibility Decisions
+
+The following design decisions are intentional and documented here to prevent
+re-investigation.
+
+### API Version Detection
+
+`DirectHTTPClient._detect_api_version()` first pings `/api/gateway/v1/ping/` and reads
+the `X-API-Version` header. If that tier fails, it probes `/api/gateway/` and checks
+the header or `current_version` response field. If every detection tier fails, the
+method raises `RuntimeError`. Both `DirectHTTPClient` callers catch that error,
+set `self.api_version` to `"1"` without checking the discovered supported-version
+list, update the `X-API-Version` header, and retain that value for later requests.
+This is the current compatibility fallback; when Gateway ships API v2, the
+detection logic and fallback policy must be updated deliberately rather than
+assuming a newer version exists.
+
+### Shared RPC Interfaces
+
+The `PlatformManager` RPC methods (`execute`, `lookup_resource_id`, `search_api`) are
+internal interfaces exposed via `multiprocessing.managers`. All callers use keyword
+arguments. These are not part of the collection's public API and may change between
+minor releases without deprecation.
+
+### Same-Name Rename
+
+When `new_name` equals the current resource name, that name comparison alone does not
+trigger an update, so no PATCH is sent. This is intentional: renaming a resource to
+its own name is a no-op. If another requested writable field differs,
+`_should_update()` still returns `True` and the update sends a PATCH.
 
 ---
 

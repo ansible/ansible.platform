@@ -4,7 +4,6 @@
 """Unit tests for the event_stream action plugin and transform mixin."""
 
 import unittest
-from dataclasses import asdict
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
@@ -25,12 +24,6 @@ class TestEventStreamActionPlugin(unittest.TestCase):
 
     def test_model_class(self):
         self.assertEqual(ActionModule.MODEL_CLASS, AnsibleEventStream)
-
-    def test_deprecated_fields(self):
-        self.assertIn("event_stream_type", ActionModule._DEPRECATED_FIELDS)
-        msg, version = ActionModule._DEPRECATED_FIELDS["event_stream_type"]
-        self.assertIn("deprecated", msg.lower())
-        self.assertEqual(version, "3.0.0")
 
 
 class TestEventStreamActionCRUD(unittest.TestCase):
@@ -84,7 +77,6 @@ class TestEventStreamActionCRUD(unittest.TestCase):
                 "new_name": {"type": "str"},
                 "credential_name": {"type": "str", "aliases": ["credential"]},
                 "organization_name": {"type": "str", "aliases": ["organization"]},
-                "event_stream_type": {"type": "str", "aliases": ["type"]},
                 "headers": {"type": "str"},
                 "forward_events": {"type": "bool"},
                 "uuid": {"type": "str"},
@@ -201,13 +193,6 @@ class TestEventStreamActionCRUD(unittest.TestCase):
         self.assertTrue(r["changed"])
         ops = [c.kwargs.get("operation") for c in mgr.execute.call_args_list]
         self.assertNotIn("create", ops)
-
-    def test_deprecated_emits_warning(self):
-        action = self._make_action()
-        mgr = self._make_manager(create_result={"id": 1, "name": "s", "changed": True})
-        r = self._run(action, mgr, {"name": "s", "credential_name": "c", "organization_name": "D", "event_stream_type": "t", "state": "present"})
-        self.assertFalse(r.get("failed", False))
-        self.assertTrue(len(r.get("deprecations", [])) > 0)
 
     def test_missing_original_with_matching_rename_target_is_idempotent(self):
         action = self._make_action()
@@ -544,18 +529,13 @@ class TestEventStreamTransform(unittest.TestCase):
 
     def test_uuid_invalid(self):
         obj = AnsibleEventStream.__new__(AnsibleEventStream)
-        for attr in ("name", "new_name", "credential_name", "organization_name", "event_stream_type", "headers", "forward_events", "state", "id"):
+        for attr in ("name", "new_name", "credential_name", "organization_name", "headers", "forward_events", "state", "id"):
             setattr(obj, attr, None)
         obj.name = "s"
         obj.state = "present"
         obj.uuid = "bad"
         with self.assertRaises(ValueError):
             EventStreamTransformMixin_v1.from_ansible_data(obj, self._ctx("create"))
-
-    def test_type_not_in_api(self):
-        obj = AnsibleEventStream(name="s", credential_name="10", organization_name="1", event_stream_type="hmac")
-        api = EventStreamTransformMixin_v1.from_ansible_data(obj, self._ctx("create"))
-        self.assertNotIn("event_stream_type", asdict(api))
 
     def test_from_api_basic(self):
         data = {

@@ -173,41 +173,7 @@ def test_job_template_import_preserves_explicit_nulls_without_clearing_omitted_f
 
     assert result["changed"] is True
     update_call = next(call.kwargs for call in manager.execute.call_args_list if call.kwargs.get("operation") == "update")
-    assert update_call["ansible_data"] == {"name": "Ping", "description": None, "id": 42, "_platform_enforced": True}
-
-
-def test_user_import_reconciles_exported_organization_memberships(action):
-    manager = Mock()
-    manager.execute.side_effect = [
-        ValueError("Resource with name=alice not found"),
-        {"id": 7, "username": "alice", "changed": True},
-        ValueError("Resource with name=Organization Member not found"),
-        {"id": 99, "changed": True},
-    ]
-    manager.lookup_resource_id.side_effect = [31, 42]
-    resource_task = MagicMock()
-    resource_task.async_val = 0
-    resource_task.check_mode = False
-    resource_task.args = {}
-    action._task = MagicMock()
-    action._task.copy.return_value = resource_task
-    action._connection = MagicMock()
-    action._connection._shell.tmpdir = "/tmp"
-    action._play_context = MagicMock()
-    action._loader = MagicMock()
-    action._templar = MagicMock()
-    action._shared_loader_obj = plugin_loaders
-
-    result = action._run_resource_action(manager, "user", {"username": "alice", "organizations": ["Default"]}, {})
-
-    assert result["changed"] is True
-    manager.lookup_resource_id.assert_any_call("role_definitions", "name", "Organization Member", service="gateway")
-    manager.lookup_resource_id.assert_any_call("organizations", "name", "Default", service="gateway")
-    assert manager.execute.call_args_list[3].kwargs == {
-        "operation": "create",
-        "module_name": "role_user_assignment",
-        "ansible_data": {"role_definition": "31", "object_id": 42, "user_id": 7},
-    }
+    assert update_call["ansible_data"] == {"name": "Ping", "description": None, "id": 42, "_platform_explicit_nulls": ["description"]}
 
 
 @pytest.mark.parametrize(
@@ -529,7 +495,8 @@ def test_build_role_assignment_cache_uses_credential_type_names(action):
 
     assert cache["awx.credential"] == {("Shared", 200, "Cloud"): 9}
     resolved = action._pre_resolve_role_assignment(assets["role_user_assignments"][0], cache, "role_user_assignments")
-    assert resolved["object_id"] == 9
+    assert resolved["object_ids"] == [9]
+    assert "object_id" not in resolved
     assert "object_name" not in resolved
 
 
@@ -653,10 +620,38 @@ def test_pre_resolve_role_user_assignment_replaces_names_with_ids():
     assert resolved["role_definition"] == 1
     assert resolved["user_id"] == 10
     assert "user" not in resolved
-    assert resolved["object_id"] == 50
+    assert resolved["object_ids"] == [50]
+    assert "object_id" not in resolved
     assert "object_name" not in resolved
     assert "object_type" not in resolved
     assert "organization" not in resolved
+
+
+def test_pre_resolve_role_user_assignment_preserves_explicit_object_ids():
+    action = ActionModule.__new__(ActionModule)
+    action._display = Mock()
+
+    cache = {
+        "role_definitions": {"Team Member": 1},
+        "users": {"alice": 10},
+        "gateway_orgs": {"Eng": 100},
+        "teams": {("DevTeam", 100): 50},
+        "teams_unscoped": {"DevTeam": 50},
+    }
+    clean_data = {
+        "role_definition": "Team Member",
+        "user": "alice",
+        "object_ids": [999],
+        "object_name": "DevTeam",
+        "object_type": "teams",
+        "organization": "Eng",
+    }
+    resolved = action._pre_resolve_role_assignment(clean_data, cache, "role_user_assignments")
+
+    assert resolved["object_ids"] == [999]
+    assert resolved["object_name"] == "DevTeam"
+    assert resolved["object_type"] == "teams"
+    assert resolved["organization"] == "Eng"
 
 
 def test_pre_resolve_falls_back_on_cache_miss():
@@ -730,5 +725,6 @@ def test_pre_resolve_controller_object_with_org_scope():
     }
     resolved = action._pre_resolve_role_assignment(clean_data, cache, "role_user_assignments")
 
-    assert resolved["object_id"] == 400
+    assert resolved["object_ids"] == [400]
+    assert "object_id" not in resolved
     assert "object_name" not in resolved

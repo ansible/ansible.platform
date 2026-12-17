@@ -10,6 +10,7 @@ from unittest import TestCase
 from unittest.mock import MagicMock, patch
 
 import requests
+from ansible_collections.ansible.platform.plugins.plugin_utils.api.gateway.v1.settings import APISettings_v1
 from ansible_collections.ansible.platform.plugins.plugin_utils.manager.platform_manager import PlatformService
 from ansible_collections.ansible.platform.plugins.plugin_utils.platform.config import GatewayConfig
 from ansible_collections.ansible.platform.plugins.plugin_utils.platform.exceptions import APIError, ValidationError
@@ -111,18 +112,17 @@ class TestSDKAuthRecovery(TestCase):
         self.assertEqual(result["license_info"], {"license_type": "enterprise"})
         self.assertEqual(self.service.session.get.call_count, 2)
 
-    def test_delete_retries_transient_server_error(self):
+    def test_delete_does_not_retry_transient_server_error(self):
         failure = _response(503)
         failure.raise_for_status.side_effect = requests.HTTPError("service unavailable", response=failure)
-        success = _response(204)
         self.service.retry_config = RetryConfig(max_attempts=2, initial_delay=0, jitter=False)
-        self.service.session.delete.side_effect = [failure, success]
+        self.service.session.delete.return_value = failure
         context = TransformContext(manager=self.service, session=self.service.session, cache={}, api_version="2", service="controller", operation="delete")
 
-        result = self.service._delete_resource(_FakeResource(), _FakeDeleteMixin, context)
+        with self.assertRaises(APIError):
+            self.service._delete_resource(_FakeResource(), _FakeDeleteMixin, context)
 
-        self.assertEqual(result, {"changed": True, "id": 42})
-        self.assertEqual(self.service.session.delete.call_count, 2)
+        self.service.session.delete.assert_called_once()
 
     def test_delete_404_remains_idempotent(self):
         not_found = _response(404)
@@ -221,3 +221,58 @@ class TestSDKAuthRecovery(TestCase):
         self.assertIs(raised.exception, original_error)
         self.assertEqual(raised.exception.details, {"response_body": '{"detail": "invalid manifest"}'})
         self.assertEqual(raised.exception.invalid_fields, ["manifest"])
+
+    def test_gateway_settings_execute_log_omits_exception_text(self):
+        secret = "private-setting-value"
+        self.service.api_versions["gateway"] = "1"
+        self.service.session.headers["X-API-Version"] = "1"
+
+        with patch.object(self.service, "_execute_singleton_mutation", side_effect=RuntimeError(f"server echoed {secret}")):
+            with self.assertLogs("ansible_collections.ansible.platform.plugins.plugin_utils.manager.platform_manager", level="ERROR") as logs:
+                with self.assertRaisesRegex(RuntimeError, secret):
+                    self.service.execute("update", "settings", {"settings": {"jwt_private_key": secret}})
+
+        self.assertNotIn(secret, "\n".join(logs.output))
+        self.assertIn("RuntimeError", "\n".join(logs.output))
+
+    def test_gateway_settings_api_error_log_omits_response_body(self):
+        secret = "private-setting-value"
+        context = TransformContext(
+            manager=self.service,
+            session=self.service.session,
+            cache={},
+            api_version="1",
+            service="gateway",
+            operation="update",
+        )
+        operations = {
+            "update": EndpointOperation(
+                path="/api/gateway/v1/settings/all/",
+                method="PUT",
+                fields=["settings"],
+                required_for="update",
+                flatten_body=True,
+            )
+        }
+        error = APIError(
+            "API request failed",
+            operation="update",
+            resource="settings",
+            details={"response_body": secret},
+            status_code=400,
+            response_body=secret,
+        )
+
+        with patch.object(self.service, "_make_request", side_effect=error):
+            with self.assertLogs("ansible_collections.ansible.platform.plugins.plugin_utils.manager.platform_manager", level="ERROR") as logs:
+                with self.assertRaises(APIError):
+                    self.service._execute_operations(
+                        operations,
+                        APISettings_v1(settings={"jwt_private_key": secret}),
+                        context,
+                        required_for="update",
+                    )
+
+        logged = "\n".join(logs.output)
+        self.assertNotIn(secret, logged)
+        self.assertIn("400", logged)

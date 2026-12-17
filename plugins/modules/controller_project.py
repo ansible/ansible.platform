@@ -99,6 +99,12 @@ options:
       - Perform an update to the local repository before launching a job with this project.
     type: bool
 
+  galaxy_update_on_launch:
+    description:
+      - Bypass the Galaxy response cache when installing collections during project sync.
+      - Applies to C(collections/requirements.yml) on Controller versions that expose this setting.
+    type: bool
+
   scm_update_cache_timeout:
     description:
       - Cache timeout to cache prior project syncs for a certain number of seconds.
@@ -182,7 +188,7 @@ seealso:
   - module: awx.awx.project
 
 extends_documentation_fragment:
-  - ansible.platform.state
+  - ansible.platform.state_crud
   - ansible.platform.auth
 ...
 """
@@ -271,7 +277,7 @@ changed:
 controller_project:
   description: >
     The project resource as it exists after the operation.
-  returned: when state is present, exists, or enforced
+  returned: when state is present or exists
   type: dict
   contains:
     id:

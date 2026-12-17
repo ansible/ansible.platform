@@ -122,7 +122,9 @@ class TestAssociationReconciliation(unittest.TestCase):
             action._client = manager
             result = action.run(task_vars={})
 
-        manager.manage_associations.assert_called_once_with(BASE_PATH, 5, "credentials", ["Local"], "credentials", "name", service="controller")
+        manager.manage_associations.assert_called_once_with(
+            BASE_PATH, 5, "credentials", ["Local"], "credentials", "name", service="controller", check_mode=False
+        )
         self.assertTrue(result["changed"])
 
     def test_survey_spec_applied_after_create(self):
@@ -134,7 +136,7 @@ class TestAssociationReconciliation(unittest.TestCase):
             action._client = manager
             result = action.run(task_vars={})
 
-        manager.manage_sub_resource.assert_called_once_with(BASE_PATH, 5, "survey_spec", {"name": "survey"})
+        manager.manage_sub_resource.assert_called_once_with(BASE_PATH, 5, "survey_spec", {"name": "survey"}, check_mode=False)
         self.assertTrue(result["changed"])
 
     def test_no_reconciliation_fields_means_no_manager_calls(self):
@@ -192,57 +194,21 @@ class TestAssociationReconciliation(unittest.TestCase):
         self.assertTrue(result["failed"])
         self.assertIn("not found", result["msg"])
 
-    def test_credential_and_vault_credential_aliases_merge_into_credentials(self):
-        credentials = ["Existing"]
-        action = _action({"name": "Ping", "credentials": credentials, "credential": "Local", "vault_credential": "Vault", "state": "present"})
-        manager = MagicMock()
-        manager.manage_associations.return_value = True
-
-        with patch.object(BaseResourceActionPlugin, "run", return_value={"changed": False, "failed": False, "id": 5}):
-            action._client = manager
-            action.run(task_vars={})
-
-        call_args = manager.manage_associations.call_args
-        self.assertEqual(call_args.args[0], BASE_PATH)
-        self.assertEqual(sorted(call_args.args[3]), ["Existing", "Local", "Vault"])
-        self.assertEqual(credentials, ["Existing"])
-
-    def test_credential_and_vault_credential_surface_deprecation_warnings(self):
-        action = _action({"name": "Ping", "credential": "Local", "vault_credential": "Vault", "state": "present"})
-        manager = MagicMock()
-
-        with patch.object(BaseResourceActionPlugin, "run", return_value={"changed": False, "failed": False, "id": 5}):
-            action._client = manager
-            result = action.run(task_vars={})
-
-        deprecated_params = {d["msg"] for d in result["deprecations"]}
-        self.assertEqual(len(result["deprecations"]), 2)
-        self.assertTrue(any("'credential'" in msg for msg in deprecated_params))
-        self.assertTrue(any("'vault_credential'" in msg for msg in deprecated_params))
-
-    def test_no_deprecation_warnings_when_only_credentials_used(self):
-        action = _action({"name": "Ping", "credentials": ["Local"], "state": "present"})
-        manager = MagicMock()
-
-        with patch.object(BaseResourceActionPlugin, "run", return_value={"changed": False, "failed": False, "id": 5}):
-            action._client = manager
-            result = action.run(task_vars={})
-
-        self.assertNotIn("deprecations", result)
-
 
 class TestCheckMode(unittest.TestCase):
-    def test_check_mode_never_calls_manage_associations(self):
+    def test_check_mode_calls_manage_associations_with_check_mode(self):
         action = _action({"name": "Ping", "credentials": ["Local"], "state": "present"}, check_mode=True)
         manager = MagicMock()
+        manager.manage_associations.return_value = False
 
-        with patch.object(BaseResourceActionPlugin, "run", return_value={"changed": True, "failed": False, "id": 5}):
+        with patch.object(BaseResourceActionPlugin, "run", return_value={"changed": False, "failed": False, "id": 5}):
             action._client = manager
             result = action.run(task_vars={})
 
-        manager.manage_associations.assert_not_called()
-        manager.manage_sub_resource.assert_not_called()
-        self.assertTrue(result["changed"])
+        manager.manage_associations.assert_called_once_with(
+            BASE_PATH, 5, "credentials", ["Local"], "credentials", "name", service="controller", check_mode=True
+        )
+        self.assertFalse(result["changed"])
 
     def test_check_mode_reports_no_change_when_no_reconcile_fields_set(self):
         action = _action({"name": "Ping", "state": "present"}, check_mode=True)
