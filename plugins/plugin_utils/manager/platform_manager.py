@@ -533,9 +533,7 @@ class PlatformService(BaseAPIClient):
         url = f"{self.base_url}{endpoint}"
 
         if query_params:
-            invalid = {k for k, v in query_params.items() if v is None or (isinstance(v, list) and not v)}
-            if invalid:
-                raise ValueError(f"Query filter(s) {', '.join(sorted(invalid))} have empty values (None or []); set an explicit value or remove them")
+            self._validate_query_params(query_params)
             url = f"{url}?{urlencode(query_params, doseq=True)}"
 
         return url
@@ -1256,8 +1254,10 @@ class PlatformService(BaseAPIClient):
             parent_path = f"/api/{service}/v{self.get_api_version(service)}/{parent_path.lstrip('/')}"
         try:
             parent = self.search_api(parent_path, service=service)
-        except Exception:
-            return set()
+        except APIError as exc:
+            if exc.status_code in (403, 404):
+                return set()
+            raise
         summary = parent.get("summary_fields", {}) if isinstance(parent, dict) else {}
         association = summary.get(association_field, {}) if isinstance(summary, dict) else {}
         results = association.get("results", []) if isinstance(association, dict) else association
@@ -1501,10 +1501,7 @@ class PlatformService(BaseAPIClient):
         Raises:
             ValueError: When the HTTP request fails or max_objects is exceeded
         """
-        if query_params:
-            invalid = {k for k, v in query_params.items() if v is None or (isinstance(v, list) and not v)}
-            if invalid:
-                raise ValueError(f"Query filter(s) {', '.join(sorted(invalid))} have empty values (None or []); set an explicit value or remove them")
+        self._validate_query_params(query_params)
 
         self.record_activity()
         url = self._build_url(endpoint, service=service)

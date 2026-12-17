@@ -115,6 +115,17 @@ class BaseAPIClient(ABC):
             return ca_bundle
         return True
 
+    @staticmethod
+    def _validate_query_params(query_params: Optional[Dict]) -> None:
+        """Reject query filters that HTTP clients would silently omit."""
+        if not query_params:
+            return
+        invalid = {
+            key for key, value in query_params.items() if value is None or (isinstance(value, list) and (not value or any(item is None for item in value)))
+        }
+        if invalid:
+            raise ValueError(f"Query filter(s) {', '.join(sorted(invalid))} have empty values (None or []); set an explicit value or remove them")
+
     def _resource_lookup_cache_key(self, service: str, endpoint: str, lookup_field: str, lookup_value: str, extra_query_params: dict = None) -> str:
         """Build the cache key used by resource-name lookups."""
         key = f"{service}:{endpoint}:{lookup_field}:{lookup_value}"

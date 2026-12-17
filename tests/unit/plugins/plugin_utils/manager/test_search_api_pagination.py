@@ -64,7 +64,7 @@ class TestSearchApiPagination(unittest.TestCase):
         self.assertEqual(mock_req.call_args.kwargs["params"], {"job__name": "Approval"})
 
     def test_empty_query_filters_are_rejected_before_request(self):
-        for query_params, filter_name in (({"username": None}, "username"), ({"id__in": []}, "id__in")):
+        for query_params, filter_name in (({"username": None}, "username"), ({"id__in": []}, "id__in"), ({"id__in": [1, None]}, "id__in")):
             with self.subTest(query_params=query_params):
                 with patch.object(self.svc, "_make_request") as mock_req:
                     with self.assertRaisesRegex(ValueError, filter_name):

@@ -5,8 +5,10 @@
 
 from unittest.mock import MagicMock
 
+import pytest
 from ansible_collections.ansible.platform.plugins.plugin_utils.manager.platform_manager import PlatformService
 from ansible_collections.ansible.platform.plugins.plugin_utils.platform.direct_client import DirectHTTPClient
+from ansible_collections.ansible.platform.plugins.plugin_utils.platform.exceptions import APIError, NetworkError
 
 
 def _client():
@@ -84,6 +86,43 @@ def test_preserve_existing_keeps_parent_summary_only_associations_for_both_clien
         changed = client.manage_associations(
             "/api/controller/v2/inventories", 7, "input_inventories", [], "inventories", "id", service="controller", preserve_existing=True
         )
+
+        assert changed is False
+        transport.assert_not_called()
+
+
+def test_parent_summary_transport_errors_propagate_for_both_clients():
+    for factory in (_client, _service):
+        client = factory()
+        client.search_api.side_effect = [{"results": []}, NetworkError("parent request failed")]
+        if isinstance(client, DirectHTTPClient):
+            client._lookup_resource_ids = MagicMock(return_value={})
+
+        with pytest.raises(NetworkError, match="parent request failed"):
+            client.manage_associations("/api/controller/v2/inventories", 7, "input_inventories", [], "inventories", "id", service="controller")
+
+
+def test_parent_summary_server_errors_propagate_for_both_clients():
+    for factory in (_client, _service):
+        client = factory()
+        client.search_api.side_effect = [{"results": []}, APIError("server error", status_code=503)]
+        if isinstance(client, DirectHTTPClient):
+            client._lookup_resource_ids = MagicMock(return_value={})
+
+        with pytest.raises(APIError) as error:
+            client.manage_associations("/api/controller/v2/inventories", 7, "input_inventories", [], "inventories", "id", service="controller")
+
+        assert error.value.status_code == 503
+
+
+@pytest.mark.parametrize("status_code", [403, 404])
+def test_parent_summary_403_and_404_preserve_fallback_for_both_clients(status_code):
+    for factory in (_client, _service):
+        client = factory()
+        client.search_api.side_effect = [{"results": []}, APIError("parent inaccessible", status_code=status_code)]
+        transport = client._make_request if isinstance(client, DirectHTTPClient) else client.session.post
+
+        changed = client.manage_associations("/api/controller/v2/inventories", 7, "input_inventories", [], "inventories", "id", service="controller")
 
         assert changed is False
         transport.assert_not_called()

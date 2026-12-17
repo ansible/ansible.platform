@@ -27,6 +27,28 @@ def test_empty_list_filter_raises_value_error():
         client._build_url("jobs", {"id__in": []})
 
 
+def test_list_filter_with_none_item_raises_value_error():
+    client = DirectHTTPClient.__new__(DirectHTTPClient)
+    client.base_url = "https://gateway.example"
+    client.get_api_version = MagicMock(return_value="1")
+
+    with pytest.raises(ValueError, match="id__in"):
+        client._build_url("jobs", {"id__in": [1, None]})
+
+
+def test_direct_search_api_rejects_list_filter_with_none_before_request():
+    client = DirectHTTPClient.__new__(DirectHTTPClient)
+    client._authenticated = True
+    client.api_versions = {"gateway": "1"}
+    client.base_url = "https://gateway.example"
+    client._make_request = MagicMock()
+
+    with pytest.raises(ValueError, match="id__in"):
+        client.search_api("/api/gateway/v1/jobs/", query_params={"id__in": [1, None]})
+
+    client._make_request.assert_not_called()
+
+
 def test_valid_filters_are_preserved():
     client = DirectHTTPClient.__new__(DirectHTTPClient)
     client.base_url = "https://gateway.example"

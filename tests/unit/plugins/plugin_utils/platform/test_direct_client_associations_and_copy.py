@@ -155,6 +155,7 @@ class TestManageAssociations(unittest.TestCase):
         self.client.search_api.side_effect = [
             {"results": [{"id": 3, "name": "cred-a"}, {"id": 4, "name": "cred-b"}]},
             {"results": [{"id": 3}, {"id": 4}]},
+            {"summary_fields": {"credentials": {"results": [{"id": 3}, {"id": 4}]}}},
         ]
 
         changed = self.client.manage_associations("/api/controller/v2/job_templates", 42, "credentials", ["cred-a", "cred-b"], "credentials", "name")
@@ -254,6 +255,7 @@ class TestManageAssociations(unittest.TestCase):
         self.client.search_api.side_effect = [
             {"results": [{"id": 7, "name": "label-a"}, {"id": 8, "name": "label-b"}]},
             {"results": []},
+            {"summary_fields": {}},
         ]
 
         with unittest.mock.patch.object(self.client, "_make_request"):
