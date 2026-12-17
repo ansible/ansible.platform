@@ -87,7 +87,7 @@
       ansible.builtin.assert:
         that:
           - recreate_app1 is not changed
-          - recreate_app1.id == app1.id
+          - recreate_app1.application.id == app1.application.id
 
     - name: Check Application 1 with empty URI lists
       ansible.platform.application:
