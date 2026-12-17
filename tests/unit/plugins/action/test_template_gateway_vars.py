@@ -5,9 +5,16 @@
 
 from unittest.mock import MagicMock
 
+from ansible import template as ansible_template
 from ansible.parsing.dataloader import DataLoader
 from ansible.template import Templar
 from ansible_collections.ansible.platform.plugins.action.base_action import BaseResourceActionPlugin
+
+
+def _trust_template_if_supported(value):
+    """Mark test templates trusted on ansible-core versions that require it."""
+    trust_as_template = getattr(ansible_template, "trust_as_template", None)
+    return trust_as_template(value) if trust_as_template else value
 
 
 def test_gateway_variables_from_inventory_are_templated():
@@ -77,10 +84,10 @@ def test_delegated_gateway_template_uses_and_restores_delegated_variables():
     delegated_variables = {"gateway_endpoint": "https://gateway-b.example"}
 
     result = action._template_gateway_task_vars(
-        {"aap_hostname": "{{ gateway_endpoint }}"},
+        {"aap_hostname": _trust_template_if_supported("{{ gateway_endpoint }}")},
         template_vars=delegated_variables,
     )
 
     assert result["aap_hostname"] == "https://gateway-b.example"
     assert action._templar.available_variables is original_variables
-    assert action._templar.template("{{ gateway_endpoint }}") == "https://gateway-a.example"
+    assert action._templar.template(_trust_template_if_supported("{{ gateway_endpoint }}")) == "https://gateway-a.example"
