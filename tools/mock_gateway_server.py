@@ -421,6 +421,41 @@ class Store:
     def resource(self, service: str, name: str) -> Optional[GenericResource]:
         return self._resources.get((service, name))
 
+    def list_controller_job_templates(self, filters: Dict[str, str]) -> Dict[str, Any]:
+        """Filter job templates by their organization's related project or inventory."""
+        self.seed_defaults()
+        job_templates = self.resource("controller", "job_templates")
+        if job_templates is None:
+            return {"count": 0, "results": []}
+
+        organization_id = filters.get("organization")
+        other_filters = {key: value for key, value in filters.items() if key != "organization"}
+        result = job_templates.list_items(other_filters or None)
+        if organization_id is None:
+            return result
+
+        related_stores = (
+            ("project", self.resource("controller", "projects")),
+            ("inventory", self.resource("controller", "inventories")),
+        )
+        matches = []
+        for job_template in result["results"]:
+            actual_organization = job_template.get("organization")
+            for related_field, related_store in related_stores:
+                related_id = job_template.get(related_field)
+                if actual_organization is not None or related_id is None or related_store is None:
+                    continue
+                try:
+                    actual_organization = related_store.get(int(related_id)).get("organization")
+                except (KeyError, TypeError, ValueError):
+                    continue
+                if actual_organization is not None:
+                    break
+            if str(actual_organization) == str(organization_id):
+                matches.append(job_template)
+
+        return {"count": len(matches), "results": matches}
+
     def seed_defaults(self) -> None:
         with self.lock:
             if not self.orgs_by_id:
@@ -900,7 +935,11 @@ class MockGatewayHandler(BaseHTTPRequestHandler):
                 # while the credential write payload stores `organization_id`.
                 if service == "eda" and resource_name == "eda-credentials" and "organization" in filters:
                     filters["organization_id"] = filters.pop("organization")
-                self._send_json(200, store.list_items(filters or None))
+                if service == "controller" and resource_name == "job_templates" and "organization" in filters:
+                    result = self.store.list_controller_job_templates(filters)
+                else:
+                    result = store.list_items(filters or None)
+                self._send_json(200, result)
                 return True
             if self.command == "POST":
                 try:
