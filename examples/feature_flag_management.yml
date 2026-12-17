@@ -2,8 +2,8 @@
 - name: Feature Flag Management Example
   hosts: localhost
   gather_facts: false
+  # Supply gateway_hostname and an existing feature_flag_name in inventory or extra vars.
   vars:
-    gateway_hostname: "{{ ansible_host }}"
     gateway_username: "admin"
     gateway_password: "{{ gateway_admin_password }}"
     gateway_validate_certs: false
@@ -11,7 +11,7 @@
   tasks:
     - name: Check if a feature flag exists
       ansible.platform.feature_flag:
-        name: FEATURE_EXAMPLE_ENABLED
+        name: "{{ feature_flag_name }}"
         state: exists
         gateway_hostname: "{{ gateway_hostname }}"
         gateway_username: "{{ gateway_username }}"
@@ -22,21 +22,24 @@
     - name: Display feature flag information
       ansible.builtin.debug:
         msg: |
-          Feature Flag: {{ feature_flag_info.name }}
-          Current Value: {{ feature_flag_info.value }}
-          Toggle Type: {{ feature_flag_info.toggle_type }}
-          Description: {{ feature_flag_info.description }}
+          Feature Flag: {{ feature_flag_info.feature_flag.name }}
+          Current Value: {{ feature_flag_info.feature_flag.value }}
+          Toggle Type: {{ feature_flag_info.feature_flag.toggle_type }}
+          Description: {{ feature_flag_info.feature_flag.description }}
+      when: feature_flag_info.exists
 
     - name: Enable a runtime feature flag (if it's a runtime flag)
       ansible.platform.feature_flag:
-        name: "{{ feature_flag_info.name }}"
+        name: "{{ feature_flag_info.feature_flag.name }}"
         value: "True"
         state: present
         gateway_hostname: "{{ gateway_hostname }}"
         gateway_username: "{{ gateway_username }}"
         gateway_password: "{{ gateway_password }}"
         gateway_validate_certs: "{{ gateway_validate_certs }}"
-      when: feature_flag_info.toggle_type == 'run-time'
+      when:
+        - feature_flag_info.exists
+        - feature_flag_info.feature_flag.toggle_type == 'run-time'
       register: feature_flag_update
 
     - name: Show update result
@@ -44,8 +47,8 @@
         msg: |
           Feature flag update result:
           Changed: {{ feature_flag_update.changed | default('N/A') }}
-          New Value: {{ feature_flag_update.value | default('N/A') }}
-      when: feature_flag_update is defined
+          New Value: {{ feature_flag_update.feature_flag.value | default('N/A') }}
+      when: feature_flag_update is not skipped
 
     - name: Configuration as Code Example - Ensure multiple feature flags are in desired state
       ansible.platform.feature_flag:
@@ -68,9 +71,9 @@
     - name: Show bulk update results
       ansible.builtin.debug:
         msg: |
-          Flag: {{ item.name }}
+          Flag: {{ item.feature_flag.name }}
           Changed: {{ item.changed }}
-          Value: {{ item.value }}
+          Value: {{ item.feature_flag.value }}
       loop: "{{ bulk_updates.results | default([]) }}"
-      when: bulk_updates is defined
+      when: item.feature_flag is defined
 ...

@@ -776,6 +776,7 @@ class PlatformService(BaseAPIClient):
                 return result
 
         api_result = self._execute_operations(operations, api_data, context, required_for="update", fields_to_null=fields_to_null)
+        api_result = self._complete_update_response(api_result, resource_id, mixin_class, context)
 
         # REVERSE TRANSFORM: API -> Ansible
         if api_result:
