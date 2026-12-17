@@ -9,7 +9,11 @@ from typing import Any
 
 from ansible_collections.ansible.platform.plugins.action.base_action import BaseResourceActionPlugin
 from ansible_collections.ansible.platform.plugins.plugin_utils.ansible_models.application import AnsibleApplication
-from ansible_collections.ansible.platform.plugins.plugin_utils.api.gateway.v1.application import CLEARABLE_STRING_FIELDS
+from ansible_collections.ansible.platform.plugins.plugin_utils.api.gateway.v1.application import (
+    CLEARABLE_STRING_FIELDS,
+    resolve_application_references,
+    serialize_uri_list,
+)
 
 
 class ActionModule(BaseResourceActionPlugin):
@@ -39,3 +43,21 @@ class ActionModule(BaseResourceActionPlugin):
         if found.get("client_secret") == "$encrypted$":
             found.pop("client_secret")
         return found
+
+    def _should_update(self, desired_data: dict, current_data: dict) -> bool:
+        """Compare the desired application using Gateway's stored field formats.
+
+        Args:
+            desired_data: Validated application fields supplied by the task.
+            current_data: Existing application returned by Gateway.
+
+        Returns:
+            bool: Whether the requested application fields differ.
+        """
+        comparable = desired_data.copy()
+        new_organization = comparable.pop("new_organization", None)
+        organization = new_organization if new_organization is not None else comparable.get("organization")
+        comparable.update(resolve_application_references(organization, comparable.get("user"), self._client))
+        for field in self._SPACE_SEPARATED_LIST_FIELDS & comparable.keys():
+            comparable[field] = serialize_uri_list(comparable[field])
+        return super()._should_update(comparable, current_data)
