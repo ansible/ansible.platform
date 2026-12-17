@@ -3,9 +3,7 @@
 
 """Regression coverage for check-mode resource IDs."""
 
-from unittest.mock import MagicMock
 
-from ansible_collections.ansible.platform.plugins.action.base_action import BaseResourceActionPlugin
 
 
 def test_checkmode_update_result_exposes_top_level_id():
