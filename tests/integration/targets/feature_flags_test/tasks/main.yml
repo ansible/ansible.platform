@@ -56,8 +56,11 @@
       ansible.builtin.assert:
         that:
           - flag_exists is not changed
-          - flag_exists.name == test_flag_name
-          - flag_exists.id is defined
+          - flag_exists.feature_flag.name == test_flag_name
+          - flag_exists.feature_flag.id is defined
+          - flag_exists.feature_flag.toggle_type == test_flag.toggle_type
+          - flag_exists.feature_flag.condition == test_flag.condition
+          - test_flag.state is not defined or flag_exists.feature_flag.state == test_flag.state
 
     # Test updating feature flag value (enable)
     - name: Enable feature flag
