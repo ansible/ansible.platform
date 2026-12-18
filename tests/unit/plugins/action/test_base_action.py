@@ -21,6 +21,7 @@ from ansible_collections.ansible.platform.plugins.action.host import ActionModul
 from ansible_collections.ansible.platform.plugins.action.role_team_assignment import ActionModule as RoleTeamAssignmentAction
 from ansible_collections.ansible.platform.plugins.action.role_user_assignment import ActionModule as RoleUserAssignmentAction
 from ansible_collections.ansible.platform.plugins.plugin_utils.ansible_models.authenticator_user import AnsibleAuthenticatorUser
+from ansible_collections.ansible.platform.plugins.plugin_utils.platform.base_transform import BaseTransformMixin
 from ansible_collections.ansible.platform.plugins.plugin_utils.platform.exceptions import get_error_response_body
 from ansible_collections.ansible.platform.plugins.plugin_utils.platform.loader import DynamicClassLoader
 from ansible_collections.ansible.platform.plugins.plugin_utils.platform.registry import APIVersionRegistry
@@ -463,8 +464,11 @@ class TestActionPreparation(unittest.TestCase):
         build_resource.assert_called_once_with({"name": "resource", "value": 4})
         self.assertEqual(result["id"], 1)
 
-    def test_run_creates_resource_after_not_found_lookup(self):
-        result, manager = self._run_present_with_find_error(ValueError("Resource with name=resource not found"))
+    def test_run_creates_resource_after_empty_list_lookup(self):
+        """A successful list lookup with no results remains a valid create case."""
+        with self.assertRaisesRegex(ValueError, "Resource with name=resource not found") as lookup_error:
+            BaseTransformMixin.select_find_result({"count": 0, "results": []}, "name", "resource")
+        result, manager = self._run_present_with_find_error(lookup_error.exception)
 
         self.assertFalse(result["failed"])
         self.assertTrue(result["changed"])
@@ -487,26 +491,41 @@ class TestActionPreparation(unittest.TestCase):
     def test_routing_404_is_not_treated_as_resource_absence(self):
         html_404 = type(
             "APIError",
-            (),
+            (Exception,),
             {
                 "status_code": 404,
-                "details": {"status_code": 404, "response_body": "<html><body>404 Not Found</body></html>"},
+                "details": {
+                    "status_code": 404,
+                    "response_body": (
+                        '<!doctype html><html lang="en"><head><title>Not Found</title></head>'
+                        "<body><h1>Not Found</h1><p>The requested resource was not found on this server.</p></body></html>"
+                    ),
+                },
                 "response": None,
             },
         )()
         self.assertFalse(BaseResourceActionPlugin._is_resource_not_found(html_404))
+        result, manager = self._run_present_with_find_error(html_404)
+        self.assertTrue(result["failed"])
+        manager.execute.assert_called_once_with(operation="find", module_name="example", ansible_data={"name": "resource", "value": 3})
 
-    def test_json_404_is_treated_as_resource_absence(self):
+    def test_gateway_missing_user_json_404_allows_create(self):
         json_404 = type(
             "APIError",
-            (),
+            (Exception,),
             {
                 "status_code": 404,
-                "details": {"status_code": 404, "response_body": '{"detail": "Not found."}'},
+                "details": {"status_code": 404, "response_body": '{"detail":"No User matches the given query."}'},
                 "response": None,
             },
         )()
         self.assertTrue(BaseResourceActionPlugin._is_resource_not_found(json_404))
+        result, manager = self._run_present_with_find_error(json_404)
+        self.assertFalse(result["failed"])
+        self.assertTrue(result["changed"])
+        self.assertEqual(manager.execute.call_count, 2)
+        self.assertEqual(manager.execute.call_args_list[0].kwargs["operation"], "find")
+        self.assertEqual(manager.execute.call_args_list[1].kwargs["operation"], "create")
 
     def test_404_without_body_is_treated_as_resource_absence(self):
         bare_404 = type(
