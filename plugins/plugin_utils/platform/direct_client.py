@@ -27,6 +27,7 @@ from .config import GatewayConfig
 from .credential_manager import get_credential_manager
 from .exceptions import APIError, AuthenticationError, format_error_response_body
 from .idempotency import canonical_json_object
+from .query_params import normalize_query_params
 from .retry import SINGLE_ATTEMPT_METHODS, RetryConfig, retry_on_failure
 from .types import TransformContext, build_endpoint_request, should_omit_empty_update_string
 
@@ -526,7 +527,7 @@ class DirectHTTPClient(BaseAPIClient):
         if query_params:
             from urllib.parse import urlencode
 
-            url = f"{url}?{urlencode(query_params)}"
+            url = f"{url}?{urlencode(normalize_query_params(query_params), doseq=True)}"
 
         return url
 
@@ -767,6 +768,8 @@ class DirectHTTPClient(BaseAPIClient):
         Returns:
             Raw API response dict.
         """
+        query_params = normalize_query_params(query_params)
+
         # Lazy initialization
         if not self._authenticated:
             try:
