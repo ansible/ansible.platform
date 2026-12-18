@@ -178,9 +178,81 @@
       ansible.builtin.assert:
         that: deleted is changed
 
+    - name: Generate an rruleset with an include and an exclude rule
+      ansible.builtin.set_fact:
+        schedule_rruleset: "{{ lookup('ansible.platform.schedule_rruleset', '2099-01-01 12:00:00', rules=rruleset_rules, timezone='UTC') }}"
+      vars:
+        rruleset_rules:
+          - frequency: day
+            interval: 1
+            end_on: "2099-02-01 12:00:00"
+          - frequency: day
+            interval: 1
+            byweekday: saturday,sunday
+            include: false
+
+    - name: Create schedule from generated rruleset
+      ansible.platform.schedule:
+        name: "{{ name_prefix }}-Ruleset"
+        unified_job_template: "Demo Job Template"
+        rrule: "{{ schedule_rruleset }}"
+        state: present
+      register: ruleset_created
+
+    - name: Assert Controller accepted the generated rruleset
+      ansible.builtin.assert:
+        that:
+          - ruleset_created is changed
+          - ruleset_created.schedule.rrule == schedule_rruleset
+          - "'EXRULE:' in ruleset_created.schedule.rrule"
+
+    - name: Re-apply schedule from generated rruleset
+      ansible.platform.schedule:
+        name: "{{ name_prefix }}-Ruleset"
+        unified_job_template: "Demo Job Template"
+        rrule: "{{ schedule_rruleset }}"
+        state: present
+      register: ruleset_idem
+
+    - name: Assert rruleset schedule is idempotent
+      ansible.builtin.assert:
+        that: ruleset_idem is not changed
+
+    # 01:30 occurs twice on 2027-11-07 in New York. Controller resolves a local
+    # UNTIL to the first (EDT) occurrence, so the 01:45 EDT run that day is excluded.
+    - name: Generate an rruleset ending at an ambiguous DST fall-back time
+      ansible.builtin.set_fact:
+        dst_rruleset: >-
+          {{ lookup('ansible.platform.schedule_rruleset', '2027-11-05 01:45:00',
+                    rules=[{'frequency': 'day', 'end_on': '2027-11-07 01:30:00'}], timezone='America/New_York') }}
+
+    - name: Preview run dates for the DST rruleset
+      ansible.builtin.uri:
+        url: "{{ gateway_hostname | regex_replace('/$', '') }}/api/controller/v2/schedules/preview/"
+        method: POST
+        user: "{{ gateway_username }}"
+        password: "{{ gateway_password }}"
+        force_basic_auth: true
+        validate_certs: "{{ gateway_validate_certs | bool }}"
+        body_format: json
+        body:
+          rrule: "{{ dst_rruleset }}"
+      register: dst_preview
+      delegate_to: localhost
+
+    - name: Assert the DST rruleset runs on the expected dates
+      ansible.builtin.assert:
+        that:
+          - dst_preview.json.local == ['2027-11-05T01:45:00-04:00', '2027-11-06T01:45:00-04:00']
+
   always:
     - name: Delete schedule
       ansible.platform.schedule:
         name: "{{ created.schedule.id if created is defined and created.schedule is defined and created.schedule.id is defined else schedule_name }}"
+        state: absent
+
+    - name: Delete rruleset schedule
+      ansible.platform.schedule:
+        name: "{{ name_prefix }}-Ruleset"
         state: absent
 ...
