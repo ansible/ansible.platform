@@ -6,7 +6,6 @@ from __future__ import absolute_import, division, print_function
 __metaclass__ = type
 
 DOCUMENTATION = """
----
 name: controller
 author:
   - Matthew Jones (@matburt)
@@ -44,7 +43,6 @@ extends_documentation_fragment: ansible.platform.auth_lookup
 """
 
 EXAMPLES = """
----
 # controller.yml
 plugin: ansible.platform.controller
 host: https://aap.example.com
@@ -54,10 +52,10 @@ inventory_id: 42
 # Then run:
 # ansible-inventory -i controller.yml --list
 
-# Using a named URL slug instead of a numeric ID
-plugin: ansible.platform.controller
-inventory_id: "Demo Inventory++Default"
-include_metadata: true
+# To select the inventory by its named URL slug instead of its ID,
+# and add Controller metadata to the 'all' group:
+#   inventory_id: "Demo Inventory++Default"
+#   include_metadata: true
 
 # Reading every option from environment variables:
 # export AAP_HOSTNAME=https://aap.example.com
