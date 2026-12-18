@@ -91,7 +91,15 @@ def test_verify_file_rejects_missing_file(tmp_path):
 
 @pytest.mark.parametrize(
     ("value", "expected"),
-    [(42, "42"), ("42", "42"), ("Demo Inventory++Default", "Demo Inventory++Default"), ("a/b", "ab")],
+    [
+        (42, "42"),
+        ("42", "42"),
+        ("Demo Inventory++Default", "Demo%20Inventory++Default"),
+        ("a/b", "ab"),
+        ("Spe#cial & ?% x[+]y++My Org", "Spe%23cial%20%26%20%3F%25%20x[+]y++My%20Org"),
+        ("Spe#cial %26 %3F% x[+]y++Default", "Spe%23cial%20%2526%20%253F%25%20x[+]y++Default"),
+        ("ünï++Default", "%C3%BCn%C3%AF++Default"),
+    ],
 )
 def test_inventory_id(plugin, monkeypatch, value, expected):
     set_options(plugin, monkeypatch, inventory_id=value)

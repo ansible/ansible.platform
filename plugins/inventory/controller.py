@@ -28,6 +28,8 @@ options:
       - This is either the inventory primary key or its named URL slug.
       - Primary key values are accepted as strings or integers; named URL slugs must be strings.
       - Named URL slugs follow the syntax C(inventory_name++organization_name).
+      - Names may contain spaces and URL-reserved characters such as C(#), C(?), C(&) or C(%); they are percent-encoded before the request.
+        A C(+) inside a name must be written as C([+]) and a C(/) as C(%2F), matching the C(named_url) Controller reports for the inventory.
     type: raw
     env:
       - name: CONTROLLER_INVENTORY
@@ -68,6 +70,7 @@ inventory_id: 42
 
 import json  # noqa: E402
 from functools import partial  # noqa: E402
+from urllib.parse import quote  # noqa: E402
 
 from ansible.config.manager import ensure_type  # noqa: E402
 from ansible.errors import AnsibleOptionsError, AnsibleParserError  # noqa: E402
@@ -140,7 +143,10 @@ class InventoryModule(BaseInventoryPlugin):
                 raise AnsibleOptionsError(
                     "Invalid type for configuration option inventory_id, not integer, and cannot convert to string: {0}".format(to_native(e))
                 ) from e
-        return inventory_id.replace("/", "")
+        # Controller decodes named URL components after the path itself is
+        # decoded, so encoding the whole slug works for both raw names and the
+        # already-encoded named_url form. "+" is the component delimiter.
+        return quote(inventory_id.replace("/", ""), safe="+[]")
 
     def _fetch(self, client, endpoint, query_params=None):
         try:

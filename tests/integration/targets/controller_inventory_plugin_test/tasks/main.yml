@@ -10,7 +10,8 @@
 
 - name: Preset vars
   ansible.builtin.set_fact:
-    inventory_name: "AAP Collection Test Inventory Plugin {{ test_id }}"
+    # Spaces and URL-reserved characters exercise named URL slug encoding.
+    inventory_name: "AAP Collection Test Inventory Plugin {{ test_id }} #1 & ?%"
     parent_group: "parent_{{ test_id | lower }}"
     child_group: "child_{{ test_id | lower }}"
     host_one: "host-one-{{ test_id | lower }}.example.com"
@@ -35,6 +36,7 @@
         state: directory
         suffix: controller_inventory
       register: workdir
+      delegate_to: localhost
 
     - name: Create one directory per inventory config file
       ansible.builtin.file:
@@ -42,6 +44,7 @@
         state: directory
         mode: "0700"
       loop: [by_id, by_name, missing]
+      delegate_to: localhost
 
     - name: Create inventory
       ansible.platform.inventory:
@@ -98,6 +101,7 @@
           verify_ssl: {{ gateway_validate_certs | bool | to_json }}
           inventory_id: {{ inventory.id }}
       no_log: true
+      delegate_to: localhost
 
     - name: Write inventory config using the named URL slug and metadata
       ansible.builtin.copy:
@@ -112,6 +116,7 @@
           inventory_id: {{ (inventory_name ~ '++Default') | to_json }}
           include_metadata: true
       no_log: true
+      delegate_to: localhost
 
     - name: Read inventory by ID
       ansible.builtin.command:
@@ -119,6 +124,7 @@
       environment: "{{ plugin_env }}"
       register: by_id
       changed_when: false
+      delegate_to: localhost
 
     - name: Parse by_id output
       ansible.builtin.set_fact:
@@ -147,6 +153,7 @@
       environment: "{{ plugin_env }}"
       register: by_name
       changed_when: false
+      delegate_to: localhost
 
     - name: Parse by_name output
       ansible.builtin.set_fact:
@@ -176,6 +183,7 @@
            }) }}
       register: from_env
       changed_when: false
+      delegate_to: localhost
 
     - name: Parse from_env output
       ansible.builtin.set_fact:
@@ -198,6 +206,7 @@
           verify_ssl: {{ gateway_validate_certs | bool | to_json }}
           inventory_id: 999999999
       no_log: true
+      delegate_to: localhost
 
     - name: Read a missing inventory
       ansible.builtin.command:
@@ -206,6 +215,7 @@
       register: missing
       changed_when: false
       failed_when: false
+      delegate_to: localhost
 
     - name: Assert a missing inventory fails with the Controller error
       ansible.builtin.assert:
@@ -226,4 +236,5 @@
         path: "{{ workdir.path }}"
         state: absent
       when: workdir.path is defined
+      delegate_to: localhost
 ...
