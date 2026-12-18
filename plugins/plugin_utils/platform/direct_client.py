@@ -394,40 +394,41 @@ class DirectHTTPClient(BaseAPIClient):
                         if he2.code == 401:
                             # Still 401 after recovery attempt
                             try:
-                                response_body = he2.read()[:500] if hasattr(he2, "read") else str(he2)
+                                response_body = he2.read() if hasattr(he2, "read") else str(he2)
                             except Exception:
                                 response_body = str(he2)
                             raise AuthenticationError(
                                 message=f"Authentication failed: HTTP {he2.code}",
                                 operation=operation,
                                 resource=resource,
-                                details={"status_code": he2.code, "url": url, "response_body": response_body},
+                                details={"status_code": he2.code, "url": url, "response_body": response_body[:500]},
                             )
                         he = he2
                 else:
                     # Authentication recovery failed
                     try:
-                        response_body = he.read()[:500] if hasattr(he, "read") else str(he)
+                        response_body = he.read() if hasattr(he, "read") else str(he)
                     except Exception:
                         response_body = str(he)
                     raise AuthenticationError(
                         message=f"Authentication failed: HTTP {he.code}",
                         operation=operation,
                         resource=resource,
-                        details={"status_code": he.code, "url": url, "response_body": response_body},
+                        details={"status_code": he.code, "url": url, "response_body": response_body[:500]},
                     )
 
             # For other HTTP errors, raise appropriate exception
             try:
-                response_body = he.read()[:500] if hasattr(he, "read") else str(he)
+                response_body = he.read() if hasattr(he, "read") else ""
             except Exception:
-                response_body = str(he)
+                response_body = ""
             raise APIError(
                 message=f"API request failed: HTTP {he.code}",
                 operation=operation,
                 resource=resource,
-                details={"status_code": he.code, "url": url, "response_body": response_body},
+                details={"status_code": he.code, "url": url, "response_body": response_body[:500]},
                 status_code=he.code,
+                response_body=response_body,
             )
         except Exception as e:
             if resource == "settings":

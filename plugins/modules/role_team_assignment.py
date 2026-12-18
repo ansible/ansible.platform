@@ -129,7 +129,8 @@ options:
       description:
         - C(present) creates the assignment if it does not exist (idempotent).
         - C(absent) removes the assignment if it exists (idempotent).
-        - C(exists) asserts the assignment is present; fails if not found.
+        - C(exists) checks for a matching assignment without modifying it.
+          A successful lookup with no match returns C(exists=false).
       choices: ["present", "absent", "exists"]
       default: "present"
       type: str
@@ -259,8 +260,7 @@ EXAMPLES = """
       - object_ansible_id: "c891b9f7-cc08-4b62-9843-c9ebfda362a8"
     state: present
 
-# Check assignment exists without modifying it
-- name: Assert assignment is present
+- name: Check whether an assignment exists
   ansible.platform.role_team_assignment:
     role_definition: "Organization Inventory Admin"
     team: "network-team"
@@ -332,7 +332,7 @@ assignments:
 
 exists:
   description: Whether a matching assignment was found.
-  returned: when assignment_objects is used and state=exists succeeds
+  returned: when state is exists and the lookup succeeds
   type: bool
 ...
 """

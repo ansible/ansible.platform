@@ -38,7 +38,7 @@ from ansible.utils.display import Display
 from ansible_collections.ansible.platform.plugins.plugin_utils.manager.process_manager import ProcessManager
 from ansible_collections.ansible.platform.plugins.plugin_utils.manager.rpc_client import ManagerRPCClient
 from ansible_collections.ansible.platform.plugins.plugin_utils.platform.direct_client import DirectHTTPClient
-from ansible_collections.ansible.platform.plugins.plugin_utils.platform.exceptions import ResourceNotFoundError
+from ansible_collections.ansible.platform.plugins.plugin_utils.platform.exceptions import ResourceNotFoundError, get_error_response_body
 from ansible_collections.ansible.platform.plugins.plugin_utils.platform.idempotency import canonical_json_object
 from ansible_collections.ansible.platform.plugins.plugin_utils.platform.registry import APIVersionRegistry
 from ansible_collections.ansible.platform.plugins.plugin_utils.platform.types import should_omit_empty_update_string
@@ -577,6 +577,10 @@ class BaseResourceActionPlugin(ActionBase):
     def _is_resource_not_found(exc: Exception) -> bool:
         """Return whether a find error represents an ordinary missing resource.
 
+        Generic HTTP 404s are ambiguous: route failures may have no body or
+        return JSON too. Only the API's explicit model-miss detail is treated
+        as absence; other HTTP failures must surface to the caller.
+
         Args:
             exc: Error raised while looking up a resource.
 
@@ -594,9 +598,13 @@ class BaseResourceActionPlugin(ActionBase):
             status_code = getattr(getattr(exc, "response", None), "status_code", None)
         if status_code is None:
             status_code = getattr(exc, "code", None)
-        if str(status_code) == "404":
-            return True
+        if status_code is not None:
+            if str(status_code) != "404":
+                return False
+            return BaseResourceActionPlugin._is_explicit_resource_not_found_response(get_error_response_body(exc))
 
+        if not isinstance(exc, ValueError):
+            return False
         message = str(exc).lower()
         return (
             message == "not found"
@@ -604,6 +612,23 @@ class BaseResourceActionPlugin(ActionBase):
             or message.startswith("resource not found")
             or (message.startswith("resource '") and message.endswith(" not found"))
         )
+
+    @staticmethod
+    def _is_explicit_resource_not_found_response(body: str) -> bool:
+        """Recognize the Gateway's model-specific JSON not-found response."""
+        if not body:
+            return False
+        try:
+            payload = json.loads(body)
+        except (json.JSONDecodeError, TypeError):
+            return False
+        if not isinstance(payload, dict) or "error" in payload:
+            return False
+        detail = payload.get("detail")
+        if not isinstance(detail, str):
+            return False
+        normalized_detail = detail.strip().casefold()
+        return normalized_detail.startswith("no ") and normalized_detail.endswith(" matches the given query.")
 
     @staticmethod
     def _is_resource_scope_mismatch(exc: Exception) -> bool:

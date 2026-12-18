@@ -21,6 +21,8 @@ from ansible_collections.ansible.platform.plugins.action.host import ActionModul
 from ansible_collections.ansible.platform.plugins.action.role_team_assignment import ActionModule as RoleTeamAssignmentAction
 from ansible_collections.ansible.platform.plugins.action.role_user_assignment import ActionModule as RoleUserAssignmentAction
 from ansible_collections.ansible.platform.plugins.plugin_utils.ansible_models.authenticator_user import AnsibleAuthenticatorUser
+from ansible_collections.ansible.platform.plugins.plugin_utils.platform.base_transform import BaseTransformMixin
+from ansible_collections.ansible.platform.plugins.plugin_utils.platform.exceptions import APIError, get_error_response_body
 from ansible_collections.ansible.platform.plugins.plugin_utils.platform.loader import DynamicClassLoader
 from ansible_collections.ansible.platform.plugins.plugin_utils.platform.registry import APIVersionRegistry
 from ansible_collections.ansible.platform.plugins.plugin_utils.platform.types import TransformContext, build_endpoint_request
@@ -462,8 +464,11 @@ class TestActionPreparation(unittest.TestCase):
         build_resource.assert_called_once_with({"name": "resource", "value": 4})
         self.assertEqual(result["id"], 1)
 
-    def test_run_creates_resource_after_not_found_lookup(self):
-        result, manager = self._run_present_with_find_error(ValueError("Resource with name=resource not found"))
+    def test_run_creates_resource_after_empty_list_lookup(self):
+        """A successful list lookup with no results remains a valid create case."""
+        with self.assertRaisesRegex(ValueError, "Resource with name=resource not found") as lookup_error:
+            BaseTransformMixin.select_find_result({"count": 0, "results": []}, "name", "resource")
+        result, manager = self._run_present_with_find_error(lookup_error.exception)
 
         self.assertFalse(result["failed"])
         self.assertTrue(result["changed"])
@@ -482,6 +487,106 @@ class TestActionPreparation(unittest.TestCase):
                 self.assertFalse(result["failed"])
                 self.assertFalse(result["exists"])
                 manager.execute.assert_called_once()
+
+    def test_routing_404_is_not_treated_as_resource_absence(self):
+        html_404 = type(
+            "APIError",
+            (Exception,),
+            {
+                "status_code": 404,
+                "details": {
+                    "status_code": 404,
+                    "response_body": (
+                        '<!doctype html><html lang="en"><head><title>Not Found</title></head>'
+                        "<body><h1>Not Found</h1><p>The requested resource was not found on this server.</p></body></html>"
+                    ),
+                },
+                "response": None,
+            },
+        )()
+        self.assertFalse(BaseResourceActionPlugin._is_resource_not_found(html_404))
+        result, manager = self._run_present_with_find_error(html_404)
+        self.assertTrue(result["failed"])
+        manager.execute.assert_called_once_with(operation="find", module_name="example", ansible_data={"name": "resource", "value": 3})
+
+    def test_gateway_missing_user_json_404_allows_create(self):
+        response_bodies = (
+            '{"detail":"No User matches the given query."}',
+            {"detail": "No User matches the given query."},
+        )
+        for response_body in response_bodies:
+            with self.subTest(response_body_type=type(response_body).__name__):
+                json_404 = type(
+                    "APIError",
+                    (Exception,),
+                    {"status_code": 404, "details": {"status_code": 404, "response_body": response_body}, "response": None},
+                )()
+                self.assertTrue(BaseResourceActionPlugin._is_resource_not_found(json_404))
+                result, manager = self._run_present_with_find_error(json_404)
+                self.assertFalse(result["failed"])
+                self.assertTrue(result["changed"])
+                self.assertEqual(manager.execute.call_count, 2)
+                self.assertEqual(manager.execute.call_args_list[0].kwargs["operation"], "find")
+                self.assertEqual(manager.execute.call_args_list[1].kwargs["operation"], "create")
+
+    def test_ambiguous_404_responses_do_not_attempt_create(self):
+        response_bodies = (None, {"error": "Route not found"}, {"detail": "Not found."})
+        for response_body in response_bodies:
+            with self.subTest(response_body=response_body):
+                details = {"status_code": 404}
+                if response_body is not None:
+                    details["response_body"] = response_body
+                api_error = type(
+                    "APIError",
+                    (Exception,),
+                    {"status_code": 404, "details": details, "response": None},
+                )()
+
+                self.assertFalse(BaseResourceActionPlugin._is_resource_not_found(api_error))
+                result, manager = self._run_present_with_find_error(api_error)
+                self.assertTrue(result["failed"])
+                manager.execute.assert_called_once_with(operation="find", module_name="example", ansible_data={"name": "resource", "value": 3})
+
+    def test_non_404_http_error_is_not_resource_absence(self):
+        server_error = type(
+            "APIError",
+            (Exception,),
+            {
+                "status_code": 500,
+                "details": {"status_code": 500, "response_body": '{"detail":"No User matches the given query."}'},
+                "response": None,
+            },
+        )()
+
+        self.assertFalse(BaseResourceActionPlugin._is_resource_not_found(server_error))
+
+    def test_long_json_response_body_is_classified_using_complete_body(self):
+        body = '{"detail": "No ' + ("User" + "x" * 1000) + ' matches the given query."}'
+        error = type(
+            "APIError",
+            (),
+            {
+                "status_code": 404,
+                "details": {"status_code": 404, "response_body": body[:500]},
+                "response_body": body,
+                "response": None,
+            },
+        )()
+        self.assertTrue(BaseResourceActionPlugin._is_resource_not_found(error))
+
+    def test_byte_response_body_is_decoded_before_json_classification(self):
+        body = b'{"detail": "Not found."}\xff'
+        error = type(
+            "APIError",
+            (),
+            {
+                "status_code": 404,
+                "details": {"status_code": 404},
+                "response_body": body,
+                "response": None,
+            },
+        )()
+        self.assertEqual(get_error_response_body(error), '{"detail": "Not found."}�')
 
     def test_run_does_not_create_after_lookup_error(self):
         result, manager = self._run_present_with_find_error(ValueError("503 Service Unavailable"))
@@ -846,7 +951,7 @@ class TestRoleTeamAssignmentMultiObject(unittest.TestCase):
 
 
 class TestRoleUserAssignmentExistsMiss(unittest.TestCase):
-    def test_scalar_and_list_selector_misses_share_failure_result(self):
+    def test_scalar_and_list_selector_misses_share_successful_result(self):
         selectors = (
             {"object_ansible_id": "object-uuid"},
             {"object_ids": [202]},
@@ -931,6 +1036,36 @@ class TestRoleTeamAssignmentExists(unittest.TestCase):
             module_name="role_team_assignment",
             ansible_data={"role_definition": "5", "team": "7", "object_id": "202"},
         )
+
+
+@pytest.mark.parametrize(
+    ("action_class", "selector"),
+    [
+        pytest.param(RoleUserAssignmentAction, {"user_id": 7, "object_ids": ["202"]}, id="user"),
+        pytest.param(RoleTeamAssignmentAction, {"team": "7", "assignment_objects": [{"object_id": 202}]}, id="team"),
+    ],
+)
+def test_role_assignment_exists_surfaces_routing_404(action_class, selector):
+    action = action_class.__new__(action_class)
+    action._task = MagicMock(args={"role_definition": "5", "state": "exists", **selector}, check_mode=False)
+    action._display = MagicMock(verbosity=0)
+    manager = MagicMock()
+    routing_error = APIError(
+        "API request failed: HTTP 404",
+        status_code=404,
+        response_body='{"error": "Route not found"}',
+    )
+    manager.execute.side_effect = routing_error
+
+    with (
+        patch.object(ActionBase, "run", return_value={}),
+        patch.object(action, "_get_or_spawn_manager", return_value=(manager, None)),
+    ):
+        result = action.run(task_vars={})
+
+    assert result == {"failed": True, "msg": str(routing_error)}
+    manager.execute.assert_called_once()
+    assert manager.execute.call_args.kwargs["operation"] == "find"
 
 
 class TestAuthenticatorUserLookup(unittest.TestCase):
