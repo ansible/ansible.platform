@@ -116,6 +116,19 @@ def test_until_is_converted_to_utc():
     rrule.rrulestr(result)
 
 
+@pytest.mark.parametrize("include", ["false", "no", "off", 0, False])
+def test_include_accepts_ansible_booleans(include):
+    result = run_lookup([DAILY, {"frequency": "day", "interval": 1, "byweekday": "sunday", "include": include}], timezone="UTC")
+    assert result.endswith("EXRULE:FREQ=DAILY;BYDAY=SU;INTERVAL=1")
+
+
+@pytest.mark.parametrize(("interval", "expected"), [("1", "INTERVAL=1"), ("3", "INTERVAL=3")])
+def test_interval_accepts_numeric_strings(interval, expected):
+    result = run_lookup([{"frequency": "day", "interval": interval}], timezone="UTC")
+    assert result.count("INTERVAL=") == 1
+    assert expected in result
+
+
 def test_rules_are_not_mutated():
     rules = [{"frequency": "day", "interval": 1, "byweekday": "monday,tuesday", "byhour": "1, 2"}]
     run_lookup(rules, timezone="UTC")
@@ -146,6 +159,19 @@ def test_rules_are_not_mutated():
             id="invalid-bysetpos",
         ),
         pytest.param([DAILY], {"timezone": "junk"}, "Timezone parameter is not valid", id="invalid-timezone"),
+        pytest.param([DAILY, {"frequency": "day", "interval": 0}], {}, "In rule 2 interval must be a positive integer", id="interval-zero"),
+        pytest.param([DAILY, {"frequency": "day", "interval": -1}], {}, "In rule 2 interval must be a positive integer", id="interval-negative"),
+        pytest.param([DAILY, {"frequency": "day", "interval": "junk"}], {}, "In rule 2 interval must be a positive integer", id="interval-junk"),
+        pytest.param([DAILY, {"frequency": "day", "include": "maybe"}], {}, "In rule 2 include must be a boolean", id="include-junk"),
+        pytest.param(
+            [DAILY, {"frequency": "month", "bysetpos": [1]}],
+            {},
+            "In rule 2 bysetpos must only contain values in first, second, third, fourth, last",
+            id="bysetpos-int",
+        ),
+        pytest.param([DAILY, {"frequency": "day", "byweekday": [1]}], {}, "In rule 2 byweekday must only contain values", id="byweekday-int"),
+        pytest.param({"frequency": "day"}, {}, "The rules parameter must be a list of dictionaries", id="rules-dict"),
+        pytest.param([DAILY, "day"], {}, "Rule 2 must be a dictionary", id="rule-string"),
         pytest.param(
             [{"frequency": "day", "include": False}, {"frequency": "day", "byweekday": "sunday", "include": False}],
             {},

@@ -6,4 +6,11 @@ bugfixes:
     schedule_rruleset lookup - convert date-based end_on values to UTC. The awx.awx version emitted a local UNTIL
     alongside a timezone-aware DTSTART, so every rule with a date end_on failed with
     "RRULE UNTIL values must be specified in UTC when DTSTART is timezone-aware".
+  - >-
+    schedule_rruleset lookup - parse include as an Ansible boolean. The awx.awx version treated any non-empty string,
+    including "false", as true and silently turned exclusion rules into extra occurrences.
+  - >-
+    schedule_rruleset lookup - reject intervals below 1 and accept numeric strings. A negative interval previously
+    made Controller fail with HTTP 500.
+  - schedule_rruleset lookup - report malformed rules, rule lists, and non-string bysetpos/byweekday values with clear errors instead of Python exceptions.
 ...

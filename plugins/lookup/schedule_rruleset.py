@@ -139,6 +139,7 @@ import re  # noqa: E402
 from datetime import datetime  # noqa: E402
 
 from ansible.errors import AnsibleError  # noqa: E402
+from ansible.module_utils.parsing.convert_bool import boolean  # noqa: E402
 from ansible.plugins.lookup import LookupBase  # noqa: E402
 
 try:
@@ -238,7 +239,7 @@ class LookupModule(LookupBase):
 
         return_values = []
         for value in values:
-            value = value.strip().lower()
+            value = str(value).strip().lower()
             if value not in valid_list:
                 raise AnsibleError("In rule {0} {1} must only contain values in {2}".format(rule_number, field_name, ", ".join(valid_list.keys())))
             return_values.append(valid_list[value])
@@ -260,10 +261,15 @@ class LookupModule(LookupBase):
         if timezone not in pytz.all_timezones:
             raise AnsibleError("Timezone parameter is not valid")
 
+        if not isinstance(kwargs["rules"], list):
+            raise AnsibleError("The rules parameter must be a list of dictionaries")
+
         rules = []
         got_at_least_one_rule = False
         for rule_index, rule in enumerate(kwargs["rules"]):
             rule_number = rule_index + 1
+            if not isinstance(rule, dict):
+                raise AnsibleError("Rule {0} must be a dictionary".format(rule_number))
             invalid_options = sorted(set(rule.keys()) - VALID_RULE_OPTIONS)
             if invalid_options:
                 raise AnsibleError("Rule {0} has invalid options: {1}".format(rule_number, ", ".join(invalid_options)))
@@ -273,9 +279,21 @@ class LookupModule(LookupBase):
             if frequency not in self.frequencies:
                 raise AnsibleError("Frequency of rule {0} is invalid {1}".format(rule_number, frequency))
 
+            try:
+                interval = int(rule.get("interval", 1))
+            except (TypeError, ValueError):
+                interval = 0
+            if interval < 1:
+                raise AnsibleError("In rule {0} interval must be a positive integer".format(rule_number))
+
+            try:
+                include = boolean(rule.get("include", True), strict=True)
+            except TypeError as e:
+                raise AnsibleError("In rule {0} include must be a boolean".format(rule_number)) from e
+
             rrule_kwargs = {
                 "freq": self.frequencies[frequency],
-                "interval": rule.get("interval", 1),
+                "interval": interval,
                 "dtstart": start_date,
             }
             until_is_utc = False
@@ -327,7 +345,7 @@ class LookupModule(LookupBase):
                 generated_rule = re.sub(r"(UNTIL=\d{8}T\d{6})(?=;|$)", r"\1Z", generated_rule, flags=re.MULTILINE)
 
             # AWX requires an interval. rrule omits INTERVAL when it is 1.
-            if rule.get("interval", 1) == 1:
+            if interval == 1:
                 generated_rule = "{0};INTERVAL=1".format(generated_rule)
 
             if rule_index == 0:
@@ -337,7 +355,7 @@ class LookupModule(LookupBase):
                 # Only the first rule carries DTSTART in a ruleset.
                 generated_rule = generated_rule.split("\n")[1]
 
-            if not rule.get("include", True):
+            if not include:
                 generated_rule = generated_rule.replace("RRULE", "EXRULE")
             else:
                 got_at_least_one_rule = True
