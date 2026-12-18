@@ -5,7 +5,6 @@ from __future__ import absolute_import, division, print_function
 __metaclass__ = type
 
 DOCUMENTATION = """
----
 name: schedule_rruleset
 author: John Westcott IV (@john-westcott-iv)
 short_description: Generate an rruleset string
@@ -114,7 +113,6 @@ options:
 """
 
 EXAMPLES = """
----
 - name: Create a ruleset for everyday except Sundays
   ansible.builtin.set_fact:
     complex_rule: "{{ lookup('ansible.platform.schedule_rruleset', '2022-04-30 10:30:45', rules=rrules, timezone='UTC') }}"
@@ -130,7 +128,6 @@ EXAMPLES = """
 """
 
 RETURN = """
----
 _raw:
   description:
     - String in the rruleset format.
