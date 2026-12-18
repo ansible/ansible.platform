@@ -5,3 +5,5 @@ types-PyYAML            # Type stubs for PyYAML / yaml (used by mypy)
 pydoclint               # Docstring style enforcement; config in pyproject.toml
 tox                     # Used for unit tests
 requests
+python-dateutil
+pytz

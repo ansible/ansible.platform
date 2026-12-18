@@ -166,9 +166,11 @@
       ansible.builtin.assert:
         that: delete_missing is not changed
 
-    - name: Delete schedule
+    - name: Delete schedule with generated rrule
       ansible.platform.schedule:
         name: "{{ name_prefix }}-Renamed"
+        unified_job_template: "Demo Job Template"
+        rrule: "{{ lookup('ansible.platform.schedule_rrule', 'week', start_date='2099-01-01 12:00:00', end_on='2') }}"
         state: absent
       register: deleted
 
