@@ -16,8 +16,11 @@
     child_group: "child_{{ test_id | lower }}"
     host_one: "host-one-{{ test_id | lower }}.example.com"
     host_two: "host-two-{{ test_id | lower }}.example.com"
+    # Config files are loaded through the default "auto" inventory plugin, as in
+    # Controller's managed inventory sync. Only the environment-only
+    # @controller_inventory source needs the plugin enabled explicitly.
     plugin_env:
-      ANSIBLE_INVENTORY_ENABLED: ansible.platform.controller
+      ANSIBLE_INVENTORY_ENABLED: auto
       ANSIBLE_INVENTORY_UNPARSED_FAILED: "true"
     # ansible-inventory marks unsafe values in its JSON output from ansible-core 2.19.
     inventory_json_profile: "{{ 'inventory_legacy' if ansible_version.full is version('2.19', '>=') else '' }}"
@@ -175,6 +178,7 @@
         cmd: ansible-inventory -i @controller_inventory --list
       environment: >-
         {{ plugin_env | combine({
+             'ANSIBLE_INVENTORY_ENABLED': 'ansible.platform.controller',
              'AAP_HOSTNAME': gateway_hostname,
              'AAP_USERNAME': gateway_username,
              'AAP_PASSWORD': gateway_password,

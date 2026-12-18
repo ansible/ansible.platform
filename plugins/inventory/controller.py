@@ -18,6 +18,12 @@ description:
     C(controller_inventory.yaml), C(tower.yml), C(tower.yaml), C(tower_inventory.yml) or C(tower_inventory.yaml).
     Options missing from the file are read from environment variables.
   - If reading all configuration from environment variables, the inventory source must be C(@controller_inventory).
+  - TLS certificates are verified unless O(verify_ssl) is set to V(false).
+  - Credentials come from this file or the C(AAP_*)/C(GATEWAY_*) environment variables only.
+    Unlike C(awx.awx.controller), C(tower_cli.cfg) files and the C(CONTROLLER_*)/C(TOWER_*) credential variables are not read.
+  - Options renamed from C(awx.awx.controller) are rejected with an error naming the replacement
+    (C(aap_token) and its C(controller_oauthtoken)/C(tower_oauthtoken) aliases become O(oauth_token), C(max_retries) becomes O(aap_max_retries),
+    C(retry_backoff_factor) becomes O(aap_retry_backoff_factor), and C(aap_request_timeout) becomes O(request_timeout)).
 seealso:
   - plugin: ansible.platform.platform_api
     plugin_type: lookup
@@ -30,6 +36,9 @@ options:
       - Named URL slugs follow the syntax C(inventory_name++organization_name).
       - Names may contain spaces and URL-reserved characters such as C(#), C(?), C(&) or C(%); they are percent-encoded before the request.
         A C(+) inside a name must be written as C([+]) and a C(/) as C(%2F), matching the C(named_url) Controller reports for the inventory.
+      - Controller decodes named URL components, so a C(%) followed by two hexadecimal digits is read as an escape
+        (C(Demo%20Inventory) selects C(Demo Inventory)). Write a literal C(%) as C(%25); for example, the inventory named
+        C(Demo%20Inventory) is C(Demo%2520Inventory++Default).
     type: raw
     env:
       - name: CONTROLLER_INVENTORY
@@ -89,6 +98,15 @@ CONFIG_FILE_SUFFIXES = (
 )
 ENV_ONLY_SOURCES = ("@controller_inventory", "@tower_inventory")
 SCRIPT_QUERY = {"hostvars": "1", "towervars": "1", "all": "1"}
+# awx.awx.controller option names that this plugin does not accept, and their replacements.
+LEGACY_OPTIONS = {
+    "aap_token": "oauth_token",
+    "controller_oauthtoken": "oauth_token",
+    "tower_oauthtoken": "oauth_token",
+    "max_retries": "aap_max_retries",
+    "retry_backoff_factor": "aap_retry_backoff_factor",
+    "aap_request_timeout": "request_timeout",
+}
 
 
 def _to_plain(value):
@@ -120,12 +138,21 @@ class InventoryModule(BaseInventoryPlugin):
         oauth_token = _to_plain(self.get_option("oauth_token")) or ""
         if isinstance(oauth_token, dict):
             oauth_token = oauth_token.get("token", "")
+        username = str(_to_plain(self.get_option("username")) or "")
+        password = str(_to_plain(self.get_option("password")) or "")
+        if not oauth_token and not (username and password):
+            raise AnsibleParserError(
+                "No Controller credentials provided. Set username and password, or oauth_token, in the inventory file "
+                "or through the AAP_USERNAME/AAP_PASSWORD or AAP_TOKEN environment variables."
+            )
+        verify_ssl = self.get_option("verify_ssl")
         return GatewayConfig(
             base_url=str(_to_plain(self.get_option("host")) or "https://localhost/"),
-            username=str(_to_plain(self.get_option("username")) or ""),
-            password=str(_to_plain(self.get_option("password")) or ""),
+            username=username,
+            password=password,
             oauth_token=str(oauth_token),
-            verify_ssl=bool(self.get_option("verify_ssl")),
+            # Verify certificates unless explicitly disabled, as awx.awx.controller does.
+            verify_ssl=True if verify_ssl is None else bool(verify_ssl),
             request_timeout=float(self.get_option("request_timeout") or 60),
             connection_mode="direct",
             max_retries=_to_plain(self.get_option("aap_max_retries")),
@@ -175,14 +202,22 @@ class InventoryModule(BaseInventoryPlugin):
         if self.no_config_file_supplied:
             self.set_options()
         else:
-            self._read_config_data(path)
+            config = self._read_config_data(path) or {}
+            legacy = sorted(set(config) & set(LEGACY_OPTIONS))
+            if legacy:
+                raise AnsibleParserError(
+                    "{0} uses awx.awx.controller option names that ansible.platform.controller does not accept: {1}".format(
+                        path, ", ".join("{0} (use {1})".format(name, LEGACY_OPTIONS[name]) for name in legacy)
+                    )
+                )
 
         inventory_id = self._inventory_id()
+        gateway_config = self._gateway_config()
 
         from ansible_collections.ansible.platform.plugins.plugin_utils.manager.process_manager import spawn_ephemeral_client
 
         try:
-            client, _facts = spawn_ephemeral_client({}, self._gateway_config())
+            client, _facts = spawn_ephemeral_client({}, gateway_config)
         except Exception as e:
             raise AnsibleParserError("Failed to connect to the platform manager: {0}".format(to_native(e))) from e
 

@@ -99,6 +99,8 @@ def test_verify_file_rejects_missing_file(tmp_path):
         ("Spe#cial & ?% x[+]y++My Org", "Spe%23cial%20%26%20%3F%25%20x[+]y++My%20Org"),
         ("Spe#cial %26 %3F% x[+]y++Default", "Spe%23cial%20%2526%20%253F%25%20x[+]y++Default"),
         ("ünï++Default", "%C3%BCn%C3%AF++Default"),
+        # A literal "%" written as "%25" survives Controller's extra decoding pass.
+        ("Demo%2520Inventory++Default", "Demo%252520Inventory++Default"),
     ],
 )
 def test_inventory_id(plugin, monkeypatch, value, expected):
@@ -145,6 +147,43 @@ def test_parse_builds_gateway_config_and_closes_client(plugin, client, monkeypat
     assert config.connection_mode == "direct"
     client.shutdown_manager.assert_called_once()
     client.close.assert_called_once()
+
+
+@pytest.mark.parametrize(("verify_ssl", "expected"), [(None, True), (True, True), (False, False)])
+def test_verify_ssl_defaults_to_enabled(plugin, client, monkeypatch, verify_ssl, expected):
+    set_options(plugin, monkeypatch, verify_ssl=verify_ssl)
+    plugin.parse(plugin.inventory, None, "controller.yml")
+    assert client.spawn.call_args.args[1].verify_ssl is expected
+
+
+@pytest.mark.parametrize(
+    "credentials",
+    [
+        {"username": None, "password": None},
+        {"username": "admin", "password": None},
+        {"username": None, "password": "secret"},
+        {"username": "", "password": "", "oauth_token": {"token": ""}},
+    ],
+)
+def test_missing_credentials_raise_before_connecting(plugin, client, monkeypatch, credentials):
+    set_options(plugin, monkeypatch, **credentials)
+    with pytest.raises(AnsibleParserError, match="No Controller credentials provided"):
+        plugin.parse(plugin.inventory, None, "controller.yml")
+    client.spawn.assert_not_called()
+
+
+def test_token_without_username_is_enough(plugin, client, monkeypatch):
+    set_options(plugin, monkeypatch, username=None, password=None, oauth_token="abc123")
+    plugin.parse(plugin.inventory, None, "controller.yml")
+    assert client.spawn.call_args.args[1].oauth_token == "abc123"
+
+
+def test_legacy_option_names_are_rejected(plugin, client, monkeypatch):
+    set_options(plugin, monkeypatch)
+    monkeypatch.setattr(plugin, "_read_config_data", lambda path: {"plugin": "ansible.platform.controller", "aap_token": "x", "max_retries": 3})
+    with pytest.raises(AnsibleParserError, match=r"aap_token \(use oauth_token\), max_retries \(use aap_max_retries\)"):
+        plugin.parse(plugin.inventory, None, "controller.yml")
+    client.spawn.assert_not_called()
 
 
 def test_include_metadata(plugin, client, monkeypatch):
