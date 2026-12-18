@@ -510,22 +510,24 @@ class TestActionPreparation(unittest.TestCase):
         manager.execute.assert_called_once_with(operation="find", module_name="example", ansible_data={"name": "resource", "value": 3})
 
     def test_gateway_missing_user_json_404_allows_create(self):
-        json_404 = type(
-            "APIError",
-            (Exception,),
-            {
-                "status_code": 404,
-                "details": {"status_code": 404, "response_body": '{"detail":"No User matches the given query."}'},
-                "response": None,
-            },
-        )()
-        self.assertTrue(BaseResourceActionPlugin._is_resource_not_found(json_404))
-        result, manager = self._run_present_with_find_error(json_404)
-        self.assertFalse(result["failed"])
-        self.assertTrue(result["changed"])
-        self.assertEqual(manager.execute.call_count, 2)
-        self.assertEqual(manager.execute.call_args_list[0].kwargs["operation"], "find")
-        self.assertEqual(manager.execute.call_args_list[1].kwargs["operation"], "create")
+        response_bodies = (
+            '{"detail":"No User matches the given query."}',
+            {"detail": "No User matches the given query."},
+        )
+        for response_body in response_bodies:
+            with self.subTest(response_body_type=type(response_body).__name__):
+                json_404 = type(
+                    "APIError",
+                    (Exception,),
+                    {"status_code": 404, "details": {"status_code": 404, "response_body": response_body}, "response": None},
+                )()
+                self.assertTrue(BaseResourceActionPlugin._is_resource_not_found(json_404))
+                result, manager = self._run_present_with_find_error(json_404)
+                self.assertFalse(result["failed"])
+                self.assertTrue(result["changed"])
+                self.assertEqual(manager.execute.call_count, 2)
+                self.assertEqual(manager.execute.call_args_list[0].kwargs["operation"], "find")
+                self.assertEqual(manager.execute.call_args_list[1].kwargs["operation"], "create")
 
     def test_404_without_body_is_treated_as_resource_absence(self):
         bare_404 = type(

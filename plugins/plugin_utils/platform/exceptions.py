@@ -13,10 +13,14 @@ logger = logging.getLogger(__name__)
 
 
 def _response_body_as_text(body: Any) -> str:
-    """Convert a response body to text without losing invalid byte sequences."""
+    """Decode bytes, preserve strings, and JSON-serialize mapping/list bodies."""
     if isinstance(body, bytes):
         return body.decode("utf-8", errors="replace")
-    return body if isinstance(body, str) else str(body)
+    if isinstance(body, str):
+        return body
+    if isinstance(body, (dict, list)):
+        return json.dumps(body, default=str)
+    return str(body)
 
 
 def get_error_response_body(exception: Exception) -> str:

@@ -78,6 +78,20 @@ def test_get_error_response_body_decodes_bytes_from_details_and_response_body():
 
 
 @pytest.mark.parametrize(
+    ("body", "expected"),
+    [
+        ({"detail": "Not found."}, '{"detail": "Not found."}'),
+        ([{"detail": "Not found."}], '[{"detail": "Not found."}]'),
+    ],
+)
+def test_get_error_response_body_serializes_json_containers(body, expected):
+    error = Exception("request failed")
+    error.details = {"response_body": body}
+
+    assert get_error_response_body(error) == expected
+
+
+@pytest.mark.parametrize(
     "body",
     [
         {"detail": "x" * 1100},
