@@ -174,6 +174,10 @@ class LookupModule(LookupBase):
                 rrule_kwargs["dtstart"] = LookupModule.parse_date_time(kwargs["start_date"])
             except Exception as e:
                 raise AnsibleError("Parameter start_date must be in the format YYYY-MM-DD [HH:MM:SS]") from e
+        else:
+            # The rule string labels DTSTART with the selected timezone, so use
+            # that timezone's wall clock rather than relabeling the runner's clock.
+            rrule_kwargs["dtstart"] = datetime.now(pytz.timezone(timezone)).replace(tzinfo=None)
 
         if frequency == "none":
             rrule_kwargs["count"] = 1

@@ -1,4 +1,5 @@
 ---
 bugfixes:
   - schedule - restore the schedule_rrule lookup plugin migrated from awx.awx.
+  - schedule_rrule lookup - calculate an omitted start date in the selected timezone.
 ...

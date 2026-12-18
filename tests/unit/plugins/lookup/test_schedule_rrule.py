@@ -1,5 +1,8 @@
+from datetime import datetime, timezone
+
 import pytest
 from ansible.errors import AnsibleError
+from ansible_collections.ansible.platform.plugins.lookup import schedule_rrule
 from ansible_collections.ansible.platform.plugins.lookup.schedule_rrule import LookupModule
 
 
@@ -64,3 +67,17 @@ def test_lookup_run_requires_one_term():
 
     with pytest.raises(AnsibleError, match="You may only pass one schedule type in at a time"):
         LookupModule().run(["day", "week"], {})
+
+
+def test_default_start_date_uses_selected_timezone(monkeypatch):
+    class FrozenDateTime(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            now_utc = datetime(2025, 1, 1, 0, 0, 0, tzinfo=timezone.utc)
+            return now_utc.astimezone(tz) if tz else now_utc.replace(tzinfo=None)
+
+    monkeypatch.setattr(schedule_rrule, "datetime", FrozenDateTime)
+
+    assert LookupModule().get_rrule("none", {"timezone": "Asia/Tokyo"}) == [
+        "DTSTART;TZID=Asia/Tokyo:20250101T090000 RRULE:FREQ=DAILY;COUNT=1;INTERVAL=1"
+    ]
