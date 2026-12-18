@@ -22,7 +22,7 @@ from ansible_collections.ansible.platform.plugins.action.role_team_assignment im
 from ansible_collections.ansible.platform.plugins.action.role_user_assignment import ActionModule as RoleUserAssignmentAction
 from ansible_collections.ansible.platform.plugins.plugin_utils.ansible_models.authenticator_user import AnsibleAuthenticatorUser
 from ansible_collections.ansible.platform.plugins.plugin_utils.platform.base_transform import BaseTransformMixin
-from ansible_collections.ansible.platform.plugins.plugin_utils.platform.exceptions import get_error_response_body
+from ansible_collections.ansible.platform.plugins.plugin_utils.platform.exceptions import APIError, get_error_response_body
 from ansible_collections.ansible.platform.plugins.plugin_utils.platform.loader import DynamicClassLoader
 from ansible_collections.ansible.platform.plugins.plugin_utils.platform.registry import APIVersionRegistry
 from ansible_collections.ansible.platform.plugins.plugin_utils.platform.types import TransformContext, build_endpoint_request
@@ -951,17 +951,16 @@ class TestRoleTeamAssignmentMultiObject(unittest.TestCase):
 
 
 class TestRoleUserAssignmentExistsMiss(unittest.TestCase):
-    def test_scalar_and_list_selector_misses_share_failure_result(self):
+    def test_scalar_and_list_selector_misses_share_successful_result(self):
         selectors = (
             {"object_ansible_id": "object-uuid"},
             {"object_ids": [202]},
         )
         expected = {
             "changed": False,
-            "failed": True,
+            "failed": False,
             "exists": False,
             "role_user_assignment": {},
-            "msg": "No role_user_assignment found matching the given criteria",
         }
 
         for selector in selectors:
@@ -981,6 +980,92 @@ class TestRoleUserAssignmentExistsMiss(unittest.TestCase):
                             result = action.run(task_vars={})
 
                 self.assertEqual(result, expected)
+
+
+class TestRoleTeamAssignmentExists(unittest.TestCase):
+    def _run_exists(self, find_result):
+        action = RoleTeamAssignmentAction.__new__(RoleTeamAssignmentAction)
+        action._task = MagicMock()
+        action._task.args = {
+            "role_definition": "5",
+            "team": "7",
+            "assignment_objects": [{"object_id": 202}],
+            "state": "exists",
+        }
+        action._display = MagicMock()
+        action._display.verbosity = 0
+        manager = MagicMock()
+        manager.execute.return_value = find_result
+        validated_params = {
+            "role_definition": "5",
+            "team": "7",
+            "assignment_objects": [{"object_id": 202}],
+            "state": "exists",
+        }
+
+        with patch.object(ActionBase, "run", return_value={}):
+            with patch.object(action, "_validate_action_input", return_value=SimpleNamespace(validated_params=validated_params)):
+                with patch.object(action, "_get_or_spawn_manager", return_value=(manager, None)):
+                    result = action.run(task_vars={})
+
+        return result, manager
+
+    def test_hit_reports_exists_without_change(self):
+        result, manager = self._run_exists({"id": 11, "role_definition": "5", "team": "7", "object_id": "202"})
+
+        self.assertFalse(result["failed"])
+        self.assertFalse(result["changed"])
+        self.assertTrue(result["exists"])
+        self.assertEqual(result["role_team_assignment"]["id"], 11)
+        self.assertEqual(result["role_team_assignment"]["object_id"], "202")
+        manager.execute.assert_called_once_with(
+            operation="find",
+            module_name="role_team_assignment",
+            ansible_data={"role_definition": "5", "team": "7", "object_id": "202"},
+        )
+
+    def test_miss_reports_not_exists_without_failure(self):
+        result, manager = self._run_exists({})
+
+        self.assertFalse(result["failed"])
+        self.assertFalse(result["changed"])
+        self.assertFalse(result["exists"])
+        self.assertEqual(result["role_team_assignment"], {})
+        manager.execute.assert_called_once_with(
+            operation="find",
+            module_name="role_team_assignment",
+            ansible_data={"role_definition": "5", "team": "7", "object_id": "202"},
+        )
+
+
+@pytest.mark.parametrize(
+    ("action_class", "selector"),
+    [
+        pytest.param(RoleUserAssignmentAction, {"user_id": 7, "object_ids": ["202"]}, id="user"),
+        pytest.param(RoleTeamAssignmentAction, {"team": "7", "assignment_objects": [{"object_id": 202}]}, id="team"),
+    ],
+)
+def test_role_assignment_exists_surfaces_routing_404(action_class, selector):
+    action = action_class.__new__(action_class)
+    action._task = MagicMock(args={"role_definition": "5", "state": "exists", **selector}, check_mode=False)
+    action._display = MagicMock(verbosity=0)
+    manager = MagicMock()
+    routing_error = APIError(
+        "API request failed: HTTP 404",
+        status_code=404,
+        response_body='{"error": "Route not found"}',
+    )
+    manager.execute.side_effect = routing_error
+
+    with (
+        patch.object(ActionBase, "run", return_value={}),
+        patch.object(action, "_get_or_spawn_manager", return_value=(manager, None)),
+    ):
+        result = action.run(task_vars={})
+
+    assert result == {"failed": True, "msg": str(routing_error)}
+    manager.execute.assert_called_once()
+    assert manager.execute.call_args.kwargs["operation"] == "find"
 
 
 class TestAuthenticatorUserLookup(unittest.TestCase):

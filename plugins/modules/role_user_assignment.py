@@ -75,8 +75,8 @@ options:
       description:
         - C(present) creates the assignment if it does not exist (idempotent).
         - C(absent) removes the assignment if it exists (idempotent).
-        - C(exists) asserts the assignment is present; the task fails if it is not
-          found.
+        - C(exists) checks for a matching assignment without modifying it.
+          A successful lookup with no match returns C(exists=false).
       choices: ["present", "absent", "exists"]
       default: "present"
       type: str
@@ -129,6 +129,11 @@ RETURN = """
 changed:
   description: Whether an assignment was created or removed.
   returned: always
+  type: bool
+
+exists:
+  description: Whether a matching assignment was found.
+  returned: when state is exists and the lookup succeeds
   type: bool
 
 role_user_assignment:

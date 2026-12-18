@@ -265,10 +265,10 @@
       register: role_definition_exists_check_team3
       ignore_errors: true
 
-    - name: Assert that the role role_definition_exists_check_team3 is failed
+    - name: Assert that the role role_definition_exists_check_team3 is absent
       ansible.builtin.assert:
         that:
-          - role_definition_exists_check_team3 is failed
+          - role_definition_exists_check_team3 is not failed
           - role_definition_exists_check_team3 is not changed
           - not role_definition_exists_check_team3.exists
           - role_definition_exists_check_team3.role_user_assignment == {}
@@ -295,10 +295,10 @@
       register: role_definition_exists_check_org2
       ignore_errors: true
 
-    - name: Assert that the role role_definition_exists_check_org2 is failed
+    - name: Assert that the role role_definition_exists_check_org2 is absent
       ansible.builtin.assert:
         that:
-          - role_definition_exists_check_org2 is failed
+          - role_definition_exists_check_org2 is not failed
           - role_definition_exists_check_org2 is not changed
           - not role_definition_exists_check_org2.exists
           - role_definition_exists_check_org2.role_user_assignment == {}
@@ -320,10 +320,10 @@
       register: role_definition_exists_check
       ignore_errors: true
 
-    - name: Assert that the role role_definition_exists_check is failed
+    - name: Assert that the role role_definition_exists_check is absent
       ansible.builtin.assert:
         that:
-          - role_definition_exists_check is failed
+          - role_definition_exists_check is not failed
           - role_definition_exists_check is not changed
           - not role_definition_exists_check.exists
           - role_definition_exists_check.role_user_assignment == {}

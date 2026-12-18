@@ -1,0 +1,8 @@
+---
+bugfixes:
+  - >-
+    role_user_assignment, role_team_assignment - Return ``failed: false``
+    with ``exists: false`` when ``state: exists`` finds no matching
+    assignment, aligning with the collection-wide contract where a
+    read-only state probe does not fail on a missing resource.
+...
