@@ -1,0 +1,229 @@
+---
+# Integration tests for the ansible.platform.controller inventory plugin.
+# Builds a Controller inventory with nested groups, group vars and host vars,
+# then reads it back through ansible-inventory in each configuration mode.
+
+- name: Generate a test ID
+  ansible.builtin.set_fact:
+    test_id: "{{ lookup('password', '/dev/null chars=ascii_letters length=16') }}"
+  when: test_id is not defined
+
+- name: Preset vars
+  ansible.builtin.set_fact:
+    inventory_name: "AAP Collection Test Inventory Plugin {{ test_id }}"
+    parent_group: "parent_{{ test_id | lower }}"
+    child_group: "child_{{ test_id | lower }}"
+    host_one: "host-one-{{ test_id | lower }}.example.com"
+    host_two: "host-two-{{ test_id | lower }}.example.com"
+    plugin_env:
+      ANSIBLE_INVENTORY_ENABLED: ansible.platform.controller
+      ANSIBLE_INVENTORY_UNPARSED_FAILED: "true"
+    # ansible-inventory marks unsafe values in its JSON output from ansible-core 2.19.
+    inventory_json_profile: "{{ 'inventory_legacy' if ansible_version.full is version('2.19', '>=') else '' }}"
+
+- name: Run Test
+  module_defaults:
+    group/ansible.platform.controller:
+      gateway_hostname: "{{ gateway_hostname }}"
+      gateway_username: "{{ gateway_username }}"
+      gateway_password: "{{ gateway_password }}"
+      gateway_validate_certs: "{{ gateway_validate_certs | bool }}"
+
+  block:
+    - name: Create a working directory for inventory config files
+      ansible.builtin.tempfile:
+        state: directory
+        suffix: controller_inventory
+      register: workdir
+
+    - name: Create one directory per inventory config file
+      ansible.builtin.file:
+        path: "{{ workdir.path }}/{{ item }}"
+        state: directory
+        mode: "0700"
+      loop: [by_id, by_name, missing]
+
+    - name: Create inventory
+      ansible.platform.inventory:
+        name: "{{ inventory_name }}"
+        organization: Default
+        variables:
+          inventory_level: top
+      register: inventory
+
+    - name: Create hosts
+      ansible.platform.host:
+        name: "{{ item.name }}"
+        inventory: "{{ inventory.id }}"
+        variables: "{{ item.variables }}"
+      loop:
+        - name: "{{ host_one }}"
+          variables:
+            ansible_connection: local
+            role: web
+        - name: "{{ host_two }}"
+          variables:
+            ansible_connection: local
+            role: db
+
+    - name: Create child group
+      ansible.platform.group:
+        name: "{{ child_group }}"
+        inventory: "{{ inventory.id }}"
+        hosts:
+          - "{{ host_one }}"
+        variables:
+          tier: child
+
+    - name: Create parent group
+      ansible.platform.group:
+        name: "{{ parent_group }}"
+        inventory: "{{ inventory.id }}"
+        hosts:
+          - "{{ host_two }}"
+        children:
+          - "{{ child_group }}"
+        variables:
+          tier: parent
+
+    - name: Write inventory config using the numeric inventory ID
+      ansible.builtin.copy:
+        dest: "{{ workdir.path }}/by_id/controller.yml"
+        mode: "0600"
+        content: |
+          plugin: ansible.platform.controller
+          host: {{ gateway_hostname | to_json }}
+          username: {{ gateway_username | to_json }}
+          password: {{ gateway_password | to_json }}
+          verify_ssl: {{ gateway_validate_certs | bool | to_json }}
+          inventory_id: {{ inventory.id }}
+      no_log: true
+
+    - name: Write inventory config using the named URL slug and metadata
+      ansible.builtin.copy:
+        dest: "{{ workdir.path }}/by_name/tower_inventory.yml"
+        mode: "0600"
+        content: |
+          plugin: ansible.platform.controller
+          host: {{ gateway_hostname | to_json }}
+          username: {{ gateway_username | to_json }}
+          password: {{ gateway_password | to_json }}
+          verify_ssl: {{ gateway_validate_certs | bool | to_json }}
+          inventory_id: {{ (inventory_name ~ '++Default') | to_json }}
+          include_metadata: true
+      no_log: true
+
+    - name: Read inventory by ID
+      ansible.builtin.command:
+        cmd: ansible-inventory -i {{ workdir.path }}/by_id/controller.yml --list
+      environment: "{{ plugin_env }}"
+      register: by_id
+      changed_when: false
+
+    - name: Parse by_id output
+      ansible.builtin.set_fact:
+        by_id_inv: "{{ by_id.stdout | from_json(profile=inventory_json_profile) if inventory_json_profile else by_id.stdout | from_json }}"
+
+    - name: Assert inventory structure read by ID
+      vars:
+        result: "{{ by_id_inv }}"
+      ansible.builtin.assert:
+        that:
+          - result[parent_group].hosts == [host_two]
+          - result[parent_group].children == [child_group]
+          - result[child_group].hosts == [host_one]
+          - parent_group in result.all.children
+          - result._meta.hostvars[host_one].role == 'web'
+          - result._meta.hostvars[host_two].role == 'db'
+          - result._meta.hostvars[host_one].tier == 'child'
+          - result._meta.hostvars[host_two].tier == 'parent'
+          - result._meta.hostvars[host_one].inventory_level == 'top'
+          - result._meta.hostvars[host_one].remote_tower_id is defined
+          - result._meta.hostvars[host_one].controller_metadata is not defined
+
+    - name: Read inventory by named URL slug with metadata
+      ansible.builtin.command:
+        cmd: ansible-inventory -i {{ workdir.path }}/by_name/tower_inventory.yml --list
+      environment: "{{ plugin_env }}"
+      register: by_name
+      changed_when: false
+
+    - name: Parse by_name output
+      ansible.builtin.set_fact:
+        by_name_inv: "{{ by_name.stdout | from_json(profile=inventory_json_profile) if inventory_json_profile else by_name.stdout | from_json }}"
+
+    - name: Assert named URL slug returns the same inventory plus metadata
+      vars:
+        result: "{{ by_name_inv }}"
+        metadata: "{{ result._meta.hostvars[host_one].controller_metadata }}"
+      ansible.builtin.assert:
+        that:
+          - result[parent_group] == by_id_inv[parent_group]
+          - metadata.version is defined
+          - metadata.license_type is defined
+          - result._meta.hostvars[host_one].tower_metadata == metadata
+
+    - name: Read inventory with every option from environment variables
+      ansible.builtin.command:
+        cmd: ansible-inventory -i @controller_inventory --list
+      environment: >-
+        {{ plugin_env | combine({
+             'AAP_HOSTNAME': gateway_hostname,
+             'AAP_USERNAME': gateway_username,
+             'AAP_PASSWORD': gateway_password,
+             'AAP_VALIDATE_CERTS': gateway_validate_certs | bool | string,
+             'CONTROLLER_INVENTORY': inventory.id | string,
+           }) }}
+      register: from_env
+      changed_when: false
+
+    - name: Parse from_env output
+      ansible.builtin.set_fact:
+        from_env_inv: "{{ from_env.stdout | from_json(profile=inventory_json_profile) if inventory_json_profile else from_env.stdout | from_json }}"
+
+    - name: Assert environment-only configuration returns the same inventory
+      ansible.builtin.assert:
+        that:
+          - from_env_inv == by_id_inv
+
+    - name: Write inventory config for a missing inventory
+      ansible.builtin.copy:
+        dest: "{{ workdir.path }}/missing/controller.yml"
+        mode: "0600"
+        content: |
+          plugin: ansible.platform.controller
+          host: {{ gateway_hostname | to_json }}
+          username: {{ gateway_username | to_json }}
+          password: {{ gateway_password | to_json }}
+          verify_ssl: {{ gateway_validate_certs | bool | to_json }}
+          inventory_id: 999999999
+      no_log: true
+
+    - name: Read a missing inventory
+      ansible.builtin.command:
+        cmd: ansible-inventory -i {{ workdir.path }}/missing/controller.yml --list
+      environment: "{{ plugin_env }}"
+      register: missing
+      changed_when: false
+      failed_when: false
+
+    - name: Assert a missing inventory fails with the Controller error
+      ansible.builtin.assert:
+        that:
+          - missing.rc != 0
+          - "'inventories/999999999/script/' in missing.stderr"
+          - "'404' in missing.stderr"
+
+  always:
+    - name: Delete inventory
+      ansible.platform.inventory:
+        name: "{{ inventory_name }}"
+        organization: Default
+        state: absent
+
+    - name: Remove working directory
+      ansible.builtin.file:
+        path: "{{ workdir.path }}"
+        state: absent
+      when: workdir.path is defined
+...
