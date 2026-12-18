@@ -55,7 +55,10 @@ class LabelTransformMixin_v2(BaseTransformMixin):
         if organization is not None:
             manager = getattr(context, "manager", None) if isinstance(context, TransformContext) else context.get("manager")
             if manager is not None and not str(organization).strip().isdigit():
-                api_data["organization"] = manager.lookup_resource_id("organizations", "name", organization, service="controller")
+                organization_id = manager.lookup_resource_id("organizations", "name", organization, service="controller")
+                if organization_id is None:
+                    raise ValueError("Could not resolve organization %r to an ID" % organization)
+                api_data["organization"] = organization_id
             else:
                 api_data["organization"] = int(organization) if organization is not None else None
 
@@ -105,6 +108,14 @@ class LabelTransformMixin_v2(BaseTransformMixin):
     @classmethod
     def get_lookup_field(cls) -> str:
         return "name"
+
+    @classmethod
+    def get_find_list_query_params(cls, api_data: APILabel_v2) -> Dict[str, Any]:
+        """Scope name lookups to the requested Controller organization."""
+        organization_id = api_data.organization
+        if organization_id is None:
+            return {}
+        return {"organization": int(str(organization_id).strip())}
 
     @classmethod
     def from_api(

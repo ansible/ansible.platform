@@ -67,6 +67,18 @@ _SCALAR_FIELDS = (
 _WRITABLE_FIELDS = ("name",) + _SCALAR_FIELDS + ("inventory", "project", "execution_environment", "webhook_credential", "extra_vars")
 
 
+def resolve_job_template_organization(manager: Any, organization: str | int | None) -> int | None:
+    """Resolve an optional organization in Controller's ID space."""
+    if organization is None:
+        return None
+    if str(organization).strip().isdigit():
+        return int(organization)
+    organization_id = manager.lookup_resource_id("organizations", "name", organization, service="controller")
+    if organization_id is None:
+        raise ValueError("Could not resolve organization %r to an ID" % organization)
+    return organization_id
+
+
 def resolve_inventory_id(manager: Any, inventory: str | int, organization: str | int | None = None, *, service: str = "controller") -> Optional[int]:
     """Resolve an inventory reference in its effective organization scope."""
     if str(inventory).isdigit():
@@ -82,11 +94,22 @@ def resolve_inventory_id(manager: Any, inventory: str | int, organization: str |
     return manager.lookup_resource_id("inventories", "name", inventory, **lookup_kwargs)
 
 
+def resolve_project_id(manager: Any, project: str | int, organization: str | int | None = None, *, service: str = "controller") -> int | None:
+    """Resolve a project reference in its effective organization scope."""
+    if str(project).isdigit():
+        return int(project)
+    lookup_kwargs: Dict[str, Any] = {"service": service}
+    if organization is not None:
+        lookup_kwargs["extra_query_params"] = {"organization": resolve_job_template_organization(manager, organization)}
+    return manager.lookup_resource_id("projects", "name", project, **lookup_kwargs)
+
+
 @dataclass
 class APIJobTemplate_v2(BaseTransformMixin):
     """API v2 representation of a controller job template."""
 
     name: Optional[str] = None
+    organization: Optional[int] = None
     description: Optional[str] = None
     job_type: Optional[str] = None
     inventory: Optional[int] = None
@@ -152,9 +175,9 @@ class JobTemplateTransformMixin_v2(BaseTransformMixin):
 
     @classmethod
     def get_idempotency_value_from_current_data(cls, field, current_data, context):
-        """Compare the stored inventory ID with the ID sent in the request."""
-        if field == "inventory":
-            return current_data.get("inventory_id")
+        """Compare stored relationship IDs with the IDs sent in the request."""
+        if field in {"inventory", "project"}:
+            return current_data.get(f"{field}_id")
         return current_data.get(field)
 
     @classmethod
@@ -168,6 +191,16 @@ class JobTemplateTransformMixin_v2(BaseTransformMixin):
         op = getattr(context, "operation", None) if isinstance(context, TransformContext) else context.get("operation")
         manager = getattr(context, "manager", None) if isinstance(context, TransformContext) else context.get("manager")
         service = getattr(context, "service", "controller") if isinstance(context, TransformContext) else context.get("service", "controller")
+
+        organization = getattr(ansible_instance, "organization", None)
+        organization_id = resolve_job_template_organization(manager, organization)
+
+        if op == "find":
+            # Only the organization is used to scope the lookup. Write references
+            # such as project may be missing even when the template exists.
+            return APIJobTemplate_v2(organization=organization_id)
+        if organization_id is not None:
+            api_data["organization"] = organization_id
 
         # Create: use name; Update: use new_name if set, else echo back current name.
         name = getattr(ansible_instance, "name", None)
@@ -192,16 +225,6 @@ class JobTemplateTransformMixin_v2(BaseTransformMixin):
                 raise TypeError(f"extra_vars must be dict, got {type(extra_vars).__name__}")
             api_data["extra_vars"] = json.dumps(extra_vars)
 
-        organization = getattr(ansible_instance, "organization", None)
-        organization_id = None
-        if organization is not None:
-            organization_id = (
-                int(organization)
-                if str(organization).strip().isdigit()
-                else manager.lookup_resource_id("organizations", "name", organization, service="controller")
-            )
-            if organization_id is None:
-                raise ValueError("Could not resolve organization %r to an ID" % organization)
         organization_scope = {"organization": organization_id} if organization_id is not None else None
         lookup_kwargs: Dict[str, Any] = {"service": service}
         if organization_scope:
@@ -221,15 +244,9 @@ class JobTemplateTransformMixin_v2(BaseTransformMixin):
         if webhook_credential is not None:
             api_data["webhook_credential"] = manager.lookup_resource_id("credentials", "name", webhook_credential, **lookup_kwargs)
 
-        # project: Controller organization scope disambiguates
-        # between same-named projects in different orgs, matching the legacy awx_collection
-        # job_template module's get_one(..., data={"organization": organization_id}) lookup.
         project = getattr(ansible_instance, "project", None)
         if project is not None:
-            if str(project).isdigit():
-                api_data["project"] = int(project)
-            else:
-                api_data["project"] = manager.lookup_resource_id("projects", "name", project, **lookup_kwargs)
+            api_data["project"] = resolve_project_id(manager, project, organization_id, service=service)
 
         # Read-only fields from API (for building URL in execute).
         for field in ("id", "created", "modified", "url"):
@@ -292,6 +309,14 @@ class JobTemplateTransformMixin_v2(BaseTransformMixin):
     @classmethod
     def get_lookup_field(cls) -> str:
         return "name"
+
+    @classmethod
+    def get_find_list_query_params(cls, api_data: APIJobTemplate_v2) -> Dict[str, Any]:
+        """Scope name lookups to the requested Controller organization."""
+        organization_id = api_data.organization
+        if organization_id is None:
+            return {}
+        return {"organization": int(str(organization_id).strip())}
 
     @classmethod
     def from_api(
