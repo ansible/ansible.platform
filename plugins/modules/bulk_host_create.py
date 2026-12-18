@@ -103,8 +103,12 @@ changed:
   type: bool
 
 response:
-  description: The raw API response from the bulk host create endpoint.
-  returned: success
+  description:
+    - On success, the raw API response from the bulk host create endpoint.
+    - On failure, when the Controller API returns an error body, a structured
+      payload with C(status_code) and either C(json) (parsed validation details,
+      for example hosts field errors) or C(text) (non-JSON body).
+  returned: success, and on failure when an API error body is available
   type: dict
 
 hosts:

@@ -70,6 +70,18 @@ class TestModuleDocumentation:
         fragments = parsed.get("extends_documentation_fragment", [])
         assert "ansible.platform.auth" in fragments
 
+    def test_return_documents_failure_response(self):
+        from ansible_collections.ansible.platform.plugins.modules import bulk_host_create
+
+        returned = yaml.safe_load(bulk_host_create.RETURN)
+        response = returned["response"]
+        description = response["description"]
+        if isinstance(description, list):
+            description = " ".join(description)
+        assert "failure" in description.lower() or "error" in description.lower()
+        assert "status_code" in description
+        assert "failure" in response["returned"].lower()
+
 
 # ---------------------------------------------------------------------------
 # 4. meta/runtime.yml test
