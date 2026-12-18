@@ -178,9 +178,54 @@
       ansible.builtin.assert:
         that: deleted is changed
 
+    - name: Generate an rruleset with an include and an exclude rule
+      ansible.builtin.set_fact:
+        schedule_rruleset: "{{ lookup('ansible.platform.schedule_rruleset', '2099-01-01 12:00:00', rules=rruleset_rules, timezone='UTC') }}"
+      vars:
+        rruleset_rules:
+          - frequency: day
+            interval: 1
+            end_on: "2099-02-01 12:00:00"
+          - frequency: day
+            interval: 1
+            byweekday: saturday,sunday
+            include: false
+
+    - name: Create schedule from generated rruleset
+      ansible.platform.schedule:
+        name: "{{ name_prefix }}-Ruleset"
+        unified_job_template: "Demo Job Template"
+        rrule: "{{ schedule_rruleset }}"
+        state: present
+      register: ruleset_created
+
+    - name: Assert Controller accepted the generated rruleset
+      ansible.builtin.assert:
+        that:
+          - ruleset_created is changed
+          - ruleset_created.schedule.rrule == schedule_rruleset
+          - "'EXRULE:' in ruleset_created.schedule.rrule"
+
+    - name: Re-apply schedule from generated rruleset
+      ansible.platform.schedule:
+        name: "{{ name_prefix }}-Ruleset"
+        unified_job_template: "Demo Job Template"
+        rrule: "{{ schedule_rruleset }}"
+        state: present
+      register: ruleset_idem
+
+    - name: Assert rruleset schedule is idempotent
+      ansible.builtin.assert:
+        that: ruleset_idem is not changed
+
   always:
     - name: Delete schedule
       ansible.platform.schedule:
         name: "{{ created.schedule.id if created is defined and created.schedule is defined and created.schedule.id is defined else schedule_name }}"
+        state: absent
+
+    - name: Delete rruleset schedule
+      ansible.platform.schedule:
+        name: "{{ name_prefix }}-Ruleset"
         state: absent
 ...

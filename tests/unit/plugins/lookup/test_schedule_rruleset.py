@@ -1,0 +1,169 @@
+import pytest
+from ansible.errors import AnsibleError
+from ansible_collections.ansible.platform.plugins.lookup.schedule_rruleset import LookupModule
+from dateutil import rrule
+
+START = "2022-04-30 10:30:45"
+DAILY = {"frequency": "day", "interval": 1}
+
+
+def run_lookup(rules, start=START, **kwargs):
+    return LookupModule().run([start], {}, rules=rules, **kwargs)[0]
+
+
+@pytest.mark.parametrize(
+    ("rules", "start", "expected"),
+    [
+        pytest.param(
+            [{"frequency": "day", "interval": 1, "byweekday": "monday"}],
+            START,
+            "DTSTART;TZID=UTC:20220430T103045 RRULE:FREQ=DAILY;BYDAY=MO;INTERVAL=1",
+            id="every-monday",
+        ),
+        pytest.param(
+            [DAILY, {"frequency": "day", "interval": 1, "byweekday": "sunday", "include": False}],
+            START,
+            "DTSTART;TZID=UTC:20220430T103045 RRULE:FREQ=DAILY;INTERVAL=1 EXRULE:FREQ=DAILY;BYDAY=SU;INTERVAL=1",
+            id="every-day-except-sunday",
+        ),
+        pytest.param(
+            [DAILY, {"frequency": "day", "interval": 1, "bymonth": "4", "bymonthday": 30, "include": False}],
+            "2023-04-28 17:00:00",
+            "DTSTART;TZID=UTC:20230428T170000 RRULE:FREQ=DAILY;INTERVAL=1 EXRULE:FREQ=DAILY;BYMONTH=4;BYMONTHDAY=30;INTERVAL=1",
+            id="every-day-except-april-30",
+        ),
+        pytest.param(
+            [
+                {"frequency": "minute", "interval": 5},
+                {"frequency": "minute", "interval": 5, "byweekday": "monday", "byhour": [17, 18], "include": False},
+            ],
+            START,
+            "DTSTART;TZID=UTC:20220430T103045 RRULE:FREQ=MINUTELY;INTERVAL=5 EXRULE:FREQ=MINUTELY;INTERVAL=5;BYDAY=MO;BYHOUR=17,18",
+            id="every-5-minutes-except-monday-evening",
+        ),
+        pytest.param(
+            [
+                {
+                    "frequency": "minute",
+                    "byweekday": ["monday", "tuesday", "wednesday", "thursday", "friday"],
+                    "interval": 15,
+                    "byhour": list(range(10, 19)),
+                },
+                {
+                    "frequency": "minute",
+                    "interval": 1,
+                    "byweekday": "monday,tuesday,wednesday, thursday,friday",
+                    "byhour": 18,
+                    "byminute": list(range(3, 60)),
+                    "include": False,
+                },
+            ],
+            START,
+            "DTSTART;TZID=UTC:20220430T103045 RRULE:FREQ=MINUTELY;INTERVAL=15;BYDAY=MO,TU,WE,TH,FR;BYHOUR=10,11,12,13,14,15,16,17,18 "
+            "EXRULE:FREQ=MINUTELY;BYDAY=MO,TU,WE,TH,FR;BYHOUR=18;BYMINUTE={0};INTERVAL=1".format(",".join(str(m) for m in range(3, 60))),
+            id="weekday-business-hours",
+        ),
+        pytest.param(
+            [{"frequency": "month", "interval": 1, "byweekday": "saturday", "bymonthday": list(range(12, 19))}],
+            START,
+            "DTSTART;TZID=UTC:20220430T103045 RRULE:FREQ=MONTHLY;BYMONTHDAY=12,13,14,15,16,17,18;BYDAY=SA;INTERVAL=1",
+            id="saturday-between-12-and-18",
+        ),
+        pytest.param(
+            [{"frequency": "day", "interval": 1, "byweekday": "monday, Tuesday, WEDNESDAY"}],
+            START,
+            "DTSTART;TZID=UTC:20220430T103045 RRULE:FREQ=DAILY;BYDAY=MO,TU,WE;INTERVAL=1",
+            id="case-insensitive-weekdays",
+        ),
+        pytest.param(
+            [{"frequency": "none"}],
+            START,
+            "DTSTART;TZID=UTC:20220430T103045 RRULE:FREQ=DAILY;COUNT=1;INTERVAL=1",
+            id="run-once",
+        ),
+        pytest.param(
+            [{"frequency": "week", "interval": 2, "end_on": 3}],
+            START,
+            "DTSTART;TZID=UTC:20220430T103045 RRULE:FREQ=WEEKLY;INTERVAL=2;COUNT=3",
+            id="integer-end-on",
+        ),
+        pytest.param(
+            [{"frequency": "month", "interval": 1, "bysetpos": "last", "byweekday": "friday"}],
+            START,
+            "DTSTART;TZID=UTC:20220430T103045 RRULE:FREQ=MONTHLY;BYSETPOS=-1;BYDAY=FR;INTERVAL=1",
+            id="last-friday-of-month",
+        ),
+    ],
+)
+def test_rruleset(rules, start, expected):
+    result = run_lookup(rules, start=start, timezone="UTC")
+    assert result == expected
+    rrule.rrulestr(result)
+
+
+def test_default_timezone_is_new_york():
+    assert run_lookup([DAILY]).startswith("DTSTART;TZID=America/New_York:20220430T103045 ")
+
+
+def test_until_is_converted_to_utc():
+    result = run_lookup(
+        [DAILY, {"frequency": "day", "interval": 1, "end_on": "2022-05-10 08:00:00", "byweekday": "sunday", "include": False}],
+        timezone="America/Los_Angeles",
+    )
+    assert result == (
+        "DTSTART;TZID=America/Los_Angeles:20220430T103045 RRULE:FREQ=DAILY;INTERVAL=1 EXRULE:FREQ=DAILY;UNTIL=20220510T150000Z;BYDAY=SU;INTERVAL=1"
+    )
+    rrule.rrulestr(result)
+
+
+def test_rules_are_not_mutated():
+    rules = [{"frequency": "day", "interval": 1, "byweekday": "monday,tuesday", "byhour": "1, 2"}]
+    run_lookup(rules, timezone="UTC")
+    assert rules == [{"frequency": "day", "interval": 1, "byweekday": "monday,tuesday", "byhour": "1, 2"}]
+
+
+@pytest.mark.parametrize(
+    ("rules", "kwargs", "message"),
+    [
+        pytest.param([], {}, "You must include rules to be in the ruleset via the rules parameter", id="no-rules"),
+        pytest.param([DAILY, {"interval": 1}], {}, "Rule 2 is missing a frequency", id="missing-frequency"),
+        pytest.param([DAILY, {"frequency": "asdf"}], {}, "Frequency of rule 2 is invalid asdf", id="invalid-frequency"),
+        pytest.param([DAILY, {"frequency": "day", "bogus": 1}], {}, "Rule 2 has invalid options: bogus", id="invalid-option"),
+        pytest.param(
+            [DAILY, {"frequency": "day", "end_on": "junk"}],
+            {},
+            r"In rule 2 end_on must either be an integer or in the format YYYY-MM-DD \[HH:MM:SS\]",
+            id="invalid-end-on",
+        ),
+        pytest.param([DAILY, {"frequency": "day", "byweekday": "junk"}], {}, "In rule 2 byweekday must only contain values", id="invalid-byweekday"),
+        pytest.param([DAILY, {"frequency": "month", "bymonthday": "a"}], {}, "In rule 2 bymonthday must be between 1 and 31", id="bymonthday-alpha"),
+        pytest.param([DAILY, {"frequency": "month", "bymonthday": "-1"}], {}, "In rule 2 bymonthday must be between 1 and 31", id="bymonthday-negative"),
+        pytest.param([DAILY, {"frequency": "month", "bymonthday": "32"}], {}, "In rule 2 bymonthday must be between 1 and 31", id="bymonthday-too-big"),
+        pytest.param(
+            [DAILY, {"frequency": "month", "bysetpos": "junk"}],
+            {},
+            "In rule 2 bysetpos must only contain values in first, second, third, fourth, last",
+            id="invalid-bysetpos",
+        ),
+        pytest.param([DAILY], {"timezone": "junk"}, "Timezone parameter is not valid", id="invalid-timezone"),
+        pytest.param(
+            [{"frequency": "day", "include": False}, {"frequency": "day", "byweekday": "sunday", "include": False}],
+            {},
+            "A ruleset must contain at least one RRULE",
+            id="only-exclude-rules",
+        ),
+    ],
+)
+def test_rruleset_errors(rules, kwargs, message):
+    with pytest.raises(AnsibleError, match=message):
+        run_lookup(rules, **kwargs)
+
+
+def test_invalid_start_date():
+    with pytest.raises(AnsibleError, match=r"The start date must be in the format YYYY-MM-DD \[HH:MM:SS\]"):
+        run_lookup([DAILY], start="junk")
+
+
+def test_requires_one_term():
+    with pytest.raises(AnsibleError, match="You may only pass one schedule type in at a time"):
+        LookupModule().run([], {}, rules=[DAILY])
