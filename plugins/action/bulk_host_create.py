@@ -17,6 +17,7 @@ from ansible_collections.ansible.platform.plugins.plugin_utils.ansible_models.bu
     AnsibleBulkHostCreate,
 )
 from ansible_collections.ansible.platform.plugins.plugin_utils.api.controller.v2.bulk_host_create import BulkHostCreateTransformMixin_v2
+from ansible_collections.ansible.platform.plugins.plugin_utils.platform.exceptions import get_error_response
 from ansible_collections.ansible.platform.plugins.plugin_utils.platform.types import TransformContext
 
 
@@ -78,6 +79,9 @@ class ActionModule(BaseResourceActionPlugin):
             self._display.vvv("Error in %s action plugin: %s" % (self.MODULE_NAME, exc))
             result["failed"] = True
             result["msg"] = str(exc)
+            error_response = get_error_response(exc)
+            if error_response is not None:
+                result["response"] = error_response
             if self._display.verbosity >= 3:
                 result["exception"] = _tb.format_exc()
 

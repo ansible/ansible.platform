@@ -25,7 +25,7 @@ from ansible.module_utils.urls import Request, SSLValidationError
 from .base_client import BaseAPIClient
 from .config import GatewayConfig
 from .credential_manager import get_credential_manager
-from .exceptions import APIError, AuthenticationError, format_error_response_body
+from .exceptions import APIError, AuthenticationError, format_error_response_body, normalize_error_response_body
 from .idempotency import canonical_json_object
 from .query_params import normalize_query_params
 from .retry import SINGLE_ATTEMPT_METHODS, RetryConfig, retry_on_failure
@@ -394,41 +394,53 @@ class DirectHTTPClient(BaseAPIClient):
                         if he2.code == 401:
                             # Still 401 after recovery attempt
                             try:
-                                response_body = he2.read() if hasattr(he2, "read") else str(he2)
+                                raw_body = he2.read() if hasattr(he2, "read") else str(he2)
                             except Exception:
-                                response_body = str(he2)
+                                raw_body = str(he2)
                             raise AuthenticationError(
                                 message=f"Authentication failed: HTTP {he2.code}",
                                 operation=operation,
                                 resource=resource,
-                                details={"status_code": he2.code, "url": url, "response_body": response_body[:500]},
+                                details={
+                                    "status_code": he2.code,
+                                    "url": url,
+                                    "response_body": normalize_error_response_body(raw_body),
+                                },
                             )
                         he = he2
                 else:
                     # Authentication recovery failed
                     try:
-                        response_body = he.read() if hasattr(he, "read") else str(he)
+                        raw_body = he.read() if hasattr(he, "read") else str(he)
                     except Exception:
-                        response_body = str(he)
+                        raw_body = str(he)
                     raise AuthenticationError(
                         message=f"Authentication failed: HTTP {he.code}",
                         operation=operation,
                         resource=resource,
-                        details={"status_code": he.code, "url": url, "response_body": response_body[:500]},
+                        details={
+                            "status_code": he.code,
+                            "url": url,
+                            "response_body": normalize_error_response_body(raw_body),
+                        },
                     )
 
             # For other HTTP errors, raise appropriate exception
             try:
-                response_body = he.read() if hasattr(he, "read") else ""
+                raw_body = he.read() if hasattr(he, "read") else ""
             except Exception:
-                response_body = ""
+                raw_body = ""
             raise APIError(
                 message=f"API request failed: HTTP {he.code}",
                 operation=operation,
                 resource=resource,
-                details={"status_code": he.code, "url": url, "response_body": response_body[:500]},
+                details={
+                    "status_code": he.code,
+                    "url": url,
+                    "response_body": normalize_error_response_body(raw_body),
+                },
                 status_code=he.code,
-                response_body=response_body,
+                response_body=raw_body,
             )
         except Exception as e:
             if resource == "settings":
