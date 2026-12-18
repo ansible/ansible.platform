@@ -78,6 +78,4 @@ def test_default_start_date_uses_selected_timezone(monkeypatch):
 
     monkeypatch.setattr(schedule_rrule, "datetime", FrozenDateTime)
 
-    assert LookupModule().get_rrule("none", {"timezone": "Asia/Tokyo"}) == [
-        "DTSTART;TZID=Asia/Tokyo:20250101T090000 RRULE:FREQ=DAILY;COUNT=1;INTERVAL=1"
-    ]
+    assert LookupModule().get_rrule("none", {"timezone": "Asia/Tokyo"}) == ["DTSTART;TZID=Asia/Tokyo:20250101T090000 RRULE:FREQ=DAILY;COUNT=1;INTERVAL=1"]
