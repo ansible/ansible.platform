@@ -22,6 +22,7 @@ from ansible.module_utils.six.moves.urllib.error import HTTPError, URLError
 from ansible.module_utils.urls import ConnectionError as AnsibleConnectionError
 from ansible.module_utils.urls import Request, SSLValidationError
 
+from .associations import associate_target_ids, build_association_operations
 from .base_client import BaseAPIClient
 from .config import GatewayConfig
 from .credential_manager import get_credential_manager
@@ -571,6 +572,12 @@ class DirectHTTPClient(BaseAPIClient):
         preserve_existing=True to retain already-associated items.
         Set check_mode=True to predict changes without modifying associations.
 
+        Ordered association fields (see ORDERED_ASSOCIATIONS) compare sequence, not only
+        membership. When order differs, existing associations are cleared and re-added in the
+        requested order so Controller priority is preserved. Ordered rewrites validate that
+        every replacement ID exists before detaching anything. If an associate fails after the
+        list has changed, the original associations are restored in their original order.
+
         This read-then-write reconciliation is not atomic. Concurrent changes from another
         client can interleave with the read and individual POSTs, leaving final state different
         from desired_items.
@@ -581,7 +588,9 @@ class DirectHTTPClient(BaseAPIClient):
         """
         self._ensure_authenticated()
         resolved_names = self._lookup_resource_ids(lookup_endpoint, lookup_field, desired_items, service=service, extra_query_params=extra_query_params)
-        desired_ids = {int(item) if str(item).isdigit() else resolved_names.get(str(item)) if item else None for item in desired_items}
+
+        def _resolve_id(item):
+            return int(item) if str(item).isdigit() else resolved_names.get(str(item))
 
         # Follow pagination so associations beyond the first page aren't silently
         # treated as absent (which would re-associate them and skip disassociating
@@ -589,44 +598,59 @@ class DirectHTTPClient(BaseAPIClient):
         assoc_path = f"{base_path}/{resource_id}/{association_field}/"
         if not assoc_path.startswith("/api/"):
             assoc_path = f"/api/{service}/v{self.get_api_version(service)}/{assoc_path.lstrip('/')}"
-        current_data = self.search_api(assoc_path, return_all=True, max_objects=100000)
-        current_ids = {item["id"] for item in current_data.get("results", [])}
-        if preserve_existing:
-            desired_ids.update(current_ids)
+        current_data = self.search_api(assoc_path, return_all=True, max_objects=100000, service=service)
+        current_results = current_data.get("results", [])
+        original_ids = [item["id"] for item in current_results]
         assoc_url = self._build_url(assoc_path, service=service)
+        ordered = association_field in self.ORDERED_ASSOCIATIONS
+        write_ops = build_association_operations(
+            desired_items,
+            _resolve_id,
+            current_results,
+            ordered=ordered,
+            preserve_existing=preserve_existing,
+        )
+        if check_mode or not write_ops:
+            return bool(write_ops)
 
-        if check_mode:
-            return desired_ids != current_ids
+        if ordered:
+            self._ensure_association_ids_exist(lookup_endpoint, associate_target_ids(write_ops), service)
+
+        def _post_association(operation, rid):
+            try:
+                self._make_request("POST", assoc_url, operation=operation, resource=association_field, json={"id": rid, operation: True})
+            except APIError as e:
+                details = {**e.details, "association_id": rid}
+                raise APIError(
+                    message=f"Failed to {operation} {association_field} ID {rid}: {e.message}",
+                    operation=e.operation,
+                    resource=e.resource,
+                    details=details,
+                    status_code=e.status_code,
+                    response_body=e.response_body,
+                ) from e
 
         changed = False
-        for rid in desired_ids - current_ids:
-            try:
-                self._make_request("POST", assoc_url, operation="associate", resource=association_field, json={"id": rid, "associate": True})
-            except APIError as e:
-                details = {**e.details, "association_id": rid}
-                raise APIError(
-                    message=f"Failed to associate {association_field} ID {rid}: {e.message}",
-                    operation=e.operation,
-                    resource=e.resource,
-                    details=details,
-                    status_code=e.status_code,
-                    response_body=e.response_body,
-                ) from e
-            changed = True
-        for rid in current_ids - desired_ids:
-            try:
-                self._make_request("POST", assoc_url, operation="disassociate", resource=association_field, json={"id": rid, "disassociate": True})
-            except APIError as e:
-                details = {**e.details, "association_id": rid}
-                raise APIError(
-                    message=f"Failed to disassociate {association_field} ID {rid}: {e.message}",
-                    operation=e.operation,
-                    resource=e.resource,
-                    details=details,
-                    status_code=e.status_code,
-                    response_body=e.response_body,
-                ) from e
-            changed = True
+        mutated = False
+        try:
+            for operation, rid in write_ops:
+                _post_association(operation, rid)
+                mutated = True
+                changed = True
+        except APIError as apply_error:
+            if ordered and mutated:
+                try:
+                    self._restore_ordered_associations(assoc_path, association_field, original_ids, service, _post_association)
+                except Exception as restore_error:
+                    raise APIError(
+                        message=self._format_association_restore_error(str(apply_error), association_field, restore_error),
+                        operation=apply_error.operation,
+                        resource=apply_error.resource,
+                        details={**apply_error.details, "restore_error": str(restore_error)},
+                        status_code=apply_error.status_code,
+                        response_body=apply_error.response_body,
+                    ) from apply_error
+            raise
         return changed
 
     def manage_sub_resource(self, base_path: str, resource_id: int, sub_path: str, data: Optional[dict], check_mode: bool = False) -> bool:
