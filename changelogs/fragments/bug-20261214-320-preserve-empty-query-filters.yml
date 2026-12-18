@@ -1,0 +1,2 @@
+bugfixes:
+  - Reject null and empty-list lookup filters before starting the manager so HTTP encoding cannot widen the result set (BUG-20261214-320).
