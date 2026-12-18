@@ -1078,6 +1078,8 @@ class PlatformService(BaseAPIClient):
                 list_result = response.json()
 
             list_result = mixin_class.filter_find_results(list_result, find_api_data, lookup_field, unique_value)
+            if context.service == "controller":
+                mixin_class.ensure_unique_find_result(list_result, lookup_field, unique_value)
             api_result = mixin_class.select_find_result(list_result, lookup_field, unique_value)
 
             # Some API list endpoints return incomplete data for certain fields
