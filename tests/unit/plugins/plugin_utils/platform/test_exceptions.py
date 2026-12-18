@@ -13,6 +13,7 @@ from ansible_collections.ansible.platform.plugins.plugin_utils.platform.exceptio
     ValidationError,
     classify_exception,
     format_error_response_body,
+    get_error_response_body,
 )
 
 
@@ -52,6 +53,42 @@ def test_http_error_without_response_returns_api_error_with_no_status():
     assert isinstance(classified, APIError)
     assert classified.status_code is None
     assert classified.details["status_code"] is None
+
+
+def test_http_error_preserves_complete_body_for_classification_and_truncates_details():
+    body = '{"detail": "' + ("x" * 1000) + '"}'
+    response = requests.Response()
+    response.status_code = 404
+    response._content = body.encode()
+    error = requests.exceptions.HTTPError("404 Client Error", response=response)
+
+    classified = classify_exception(error, operation="find", resource="job_wait")
+
+    assert classified.response_body == body
+    assert classified.details["response_body"] == body[:500]
+
+
+def test_get_error_response_body_decodes_bytes_from_details_and_response_body():
+    error = Exception("request failed")
+    error.details = {"response_body": b"\xffdetails"}
+    assert get_error_response_body(error) == "�details"
+
+    error.response_body = b"\xffresponse"
+    assert get_error_response_body(error) == "�response"
+
+
+@pytest.mark.parametrize(
+    ("body", "expected"),
+    [
+        ({"detail": "Not found."}, '{"detail": "Not found."}'),
+        ([{"detail": "Not found."}], '[{"detail": "Not found."}]'),
+    ],
+)
+def test_get_error_response_body_serializes_json_containers(body, expected):
+    error = Exception("request failed")
+    error.details = {"response_body": body}
+
+    assert get_error_response_body(error) == expected
 
 
 @pytest.mark.parametrize(

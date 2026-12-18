@@ -163,6 +163,27 @@ class TestSDKAuthRecovery(TestCase):
 
         self.service.session.post.assert_called_once()
 
+    def test_execute_operations_preserves_complete_response_body_for_classification(self):
+        full_body = '{"detail": "' + ("x" * 1000) + '"}'
+        original_error = APIError(
+            "API request failed",
+            operation="find",
+            resource="license",
+            details={"status_code": 404, "response_body": full_body[:500]},
+            status_code=404,
+            response_body=full_body,
+        )
+        operations = {
+            "create": EndpointOperation(path="config/", method="POST", fields=["manifest"], required_for="create", order=1),
+        }
+
+        with patch.object(self.service, "_make_request", side_effect=original_error):
+            with self.assertRaises(APIError) as raised:
+                self.service._execute_operations(operations, _FakeLicense(manifest="encoded"), self.context, required_for="create")
+
+        self.assertEqual(raised.exception.response_body, full_body)
+        self.assertEqual(raised.exception.details["response_body"], full_body[:500])
+
     def test_execute_operations_preserves_api_error_when_adding_response_body(self):
         original_error = APIError(
             "API request failed",

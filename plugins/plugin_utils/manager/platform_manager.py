@@ -21,7 +21,7 @@ if TYPE_CHECKING:
 from ..platform.base_client import BaseAPIClient
 from ..platform.config import GatewayConfig
 from ..platform.credential_manager import get_credential_manager
-from ..platform.exceptions import APIError, AuthenticationError, PlatformError, ResourceNotFoundError, format_error_response_body
+from ..platform.exceptions import APIError, AuthenticationError, PlatformError, ResourceNotFoundError, format_error_response_body, get_error_response_body
 from ..platform.idempotency import canonical_json_object
 from ..platform.query_params import normalize_query_params
 from ..platform.retry import SINGLE_ATTEMPT_METHODS, RetryConfig, retry_http_request
@@ -1175,20 +1175,21 @@ class PlatformService(BaseAPIClient):
                 status_code = getattr(response, "status_code", None) or details.get("status_code")
                 if status_code is not None:
                     logger.error("Response status: %s", status_code)
+                response_body = get_error_response_body(e)
                 body_formatted = format_error_response_body(e)
                 if body_formatted:
-                    logger.error("Response body: %s", body_formatted)
+                    logger.error("Response body: %s", body_formatted[:500])
                     if body_formatted not in str(e):
                         if isinstance(e, APIError):
                             details = dict(e.details or {})
-                            details.setdefault("response_body", body_formatted)
+                            details["response_body"] = body_formatted[:500]
                             enriched_error = APIError(
                                 message=f"{e.message}\nResponse body: {body_formatted}",
                                 operation=e.operation,
                                 resource=e.resource,
                                 details=details,
                                 status_code=e.status_code,
-                                response_body=e.response_body,
+                                response_body=response_body,
                             )
                             enriched_error.retryable = e.retryable
                             raise enriched_error from e
