@@ -129,6 +129,20 @@ def test_interval_accepts_numeric_strings(interval, expected):
     assert expected in result
 
 
+@pytest.mark.parametrize(
+    ("end_on", "expected_until"),
+    [
+        # 01:30 happens twice on 2024-11-03; Controller resolves a local UNTIL to the first (EDT) one.
+        pytest.param("2024-11-03 01:30:00", "20241103T053000Z", id="ambiguous-fall-back"),
+        # 02:30 does not exist on 2027-03-14; Controller uses the pre-transition (EST) offset.
+        pytest.param("2027-03-14 02:30:00", "20270314T073000Z", id="nonexistent-spring-forward"),
+    ],
+)
+def test_until_matches_controller_dst_coercion(end_on, expected_until):
+    result = run_lookup([{"frequency": "day", "interval": 1, "end_on": end_on}], start="2024-11-01 01:45:00", timezone="America/New_York")
+    assert "UNTIL={0};".format(expected_until) in result
+
+
 def test_rules_are_not_mutated():
     rules = [{"frequency": "day", "interval": 1, "byweekday": "monday,tuesday", "byhour": "1, 2"}]
     run_lookup(rules, timezone="UTC")
@@ -162,6 +176,10 @@ def test_rules_are_not_mutated():
         pytest.param([DAILY, {"frequency": "day", "interval": 0}], {}, "In rule 2 interval must be a positive integer", id="interval-zero"),
         pytest.param([DAILY, {"frequency": "day", "interval": -1}], {}, "In rule 2 interval must be a positive integer", id="interval-negative"),
         pytest.param([DAILY, {"frequency": "day", "interval": "junk"}], {}, "In rule 2 interval must be a positive integer", id="interval-junk"),
+        pytest.param([DAILY, {"frequency": "day", "interval": 2.9}], {}, "In rule 2 interval must be a positive integer", id="interval-float"),
+        pytest.param([DAILY, {"frequency": "day", "interval": "2.9"}], {}, "In rule 2 interval must be a positive integer", id="interval-float-string"),
+        pytest.param([DAILY, {"frequency": "day", "interval": True}], {}, "In rule 2 interval must be a positive integer", id="interval-true"),
+        pytest.param([DAILY, {"frequency": "day", "interval": None}], {}, "In rule 2 interval must be a positive integer", id="interval-none"),
         pytest.param([DAILY, {"frequency": "day", "include": "maybe"}], {}, "In rule 2 include must be a boolean", id="include-junk"),
         pytest.param(
             [DAILY, {"frequency": "month", "bysetpos": [1]}],

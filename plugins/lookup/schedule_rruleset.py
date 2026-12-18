@@ -145,6 +145,7 @@ from ansible.plugins.lookup import LookupBase  # noqa: E402
 try:
     import pytz
     from dateutil import rrule
+    from dateutil import tz as dateutil_tz
 except ImportError as imp_exc:
     LIBRARY_IMPORT_ERROR = imp_exc
 else:
@@ -209,7 +210,11 @@ class LookupModule(LookupBase):
             parsed = datetime.strptime(date_string, "%Y-%m-%d")
 
         if timezone:
-            local = pytz.timezone(timezone).localize(parsed)
+            # Match Controller's coercion of a local UNTIL (Schedule.coerce_naive_until):
+            # attach the zone with fold=0, so an ambiguous fall-back time resolves to
+            # its first occurrence and a nonexistent spring-forward time uses the
+            # pre-transition offset.
+            local = parsed.replace(tzinfo=dateutil_tz.gettz(timezone))
             return local.astimezone(pytz.UTC).replace(tzinfo=None)
         return parsed
 
@@ -279,11 +284,10 @@ class LookupModule(LookupBase):
             if frequency not in self.frequencies:
                 raise AnsibleError("Frequency of rule {0} is invalid {1}".format(rule_number, frequency))
 
-            try:
-                interval = int(rule.get("interval", 1))
-            except (TypeError, ValueError):
-                interval = 0
-            if interval < 1:
+            interval = rule.get("interval", 1)
+            if isinstance(interval, str) and re.match(r"^\s*\d+\s*$", interval):
+                interval = int(interval)
+            if isinstance(interval, bool) or not isinstance(interval, int) or interval < 1:
                 raise AnsibleError("In rule {0} interval must be a positive integer".format(rule_number))
 
             try:
