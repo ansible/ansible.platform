@@ -23,6 +23,7 @@ from ..platform.config import GatewayConfig
 from ..platform.credential_manager import get_credential_manager
 from ..platform.exceptions import APIError, AuthenticationError, PlatformError, ResourceNotFoundError, format_error_response_body, get_error_response_body
 from ..platform.idempotency import canonical_json_object
+from ..platform.query_params import normalize_query_params
 from ..platform.retry import SINGLE_ATTEMPT_METHODS, RetryConfig, retry_http_request
 from ..platform.types import TransformContext, build_endpoint_request, should_omit_empty_update_string
 
@@ -533,7 +534,7 @@ class PlatformService(BaseAPIClient):
         url = f"{self.base_url}{endpoint}"
 
         if query_params:
-            url = f"{url}?{urlencode(query_params)}"
+            url = f"{url}?{urlencode(normalize_query_params(query_params), doseq=True)}"
 
         return url
 
@@ -1077,6 +1078,8 @@ class PlatformService(BaseAPIClient):
                 list_result = response.json()
 
             list_result = mixin_class.filter_find_results(list_result, find_api_data, lookup_field, unique_value)
+            if context.service == "controller":
+                mixin_class.ensure_unique_find_result(list_result, lookup_field, unique_value)
             api_result = mixin_class.select_find_result(list_result, lookup_field, unique_value)
 
             # Some API list endpoints return incomplete data for certain fields
@@ -1487,9 +1490,11 @@ class PlatformService(BaseAPIClient):
         Raises:
             ValueError: When the HTTP request fails or max_objects is exceeded
         """
+        query_params = normalize_query_params(query_params)
+
         self.record_activity()
         url = self._build_url(endpoint, service=service)
-        response = self._make_request("get", url, operation="search_api", resource=endpoint, params=query_params or {})
+        response = self._make_request("get", url, operation="search_api", resource=endpoint, params=query_params)
         data = response.json()
 
         if return_all:

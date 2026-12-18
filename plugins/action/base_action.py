@@ -1070,6 +1070,7 @@ class BaseResourceActionPlugin(ActionBase):
             socket_dir=socket_dir,
             gateway_config=gateway_config,
             task_env=_persistent_task_env or None,
+            manager_scope=str(os.getppid()),
         )
         expected_socket_path = expected_conn_info.socket_path
         meta_path = expected_socket_path + ".meta"

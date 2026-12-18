@@ -43,6 +43,8 @@ options:
   query_params:
     description:
       - The query parameters to search for in the form of key/value pairs.
+      - Use an C(__in) filter such as C(id__in) for a list of alternative values.
+      - Null values, empty lists, and lists containing null values are rejected.
     type: dict
     required: False
     aliases: [query, data, filter, params]
@@ -156,6 +158,7 @@ from ansible.errors import AnsibleError  # noqa
 from ansible.module_utils._text import to_native  # noqa
 from ansible.plugins.lookup import LookupBase  # noqa
 from ansible.utils.display import Display  # noqa
+from ansible_collections.ansible.platform.plugins.plugin_utils.platform.query_params import normalize_query_params  # noqa
 
 
 _RESOURCE_SERVICES = {
@@ -299,9 +302,13 @@ class LookupModule(LookupBase):
                 endpoint_suffix = relative_path[len(resource) :]
                 leading_slash = "/" if endpoint.startswith("/") else ""
                 endpoint = leading_slash + endpoint_resource + endpoint_suffix
-        query_params = self._to_plain(self.get_option("query_params")) or {}
+        try:
+            query_params = normalize_query_params(self._to_plain(self.get_option("query_params")))
+        except ValueError as e:
+            raise AnsibleError("platform_api lookup: {0}".format(to_native(e))) from e
         return_all = bool(self.get_option("return_all"))
-        max_objects = int(self.get_option("max_objects") or 1000)
+        max_objects_option = self.get_option("max_objects")
+        max_objects = 1000 if max_objects_option is None else int(max_objects_option)
 
         # Delegate all HTTP/SSL work to a fresh manager subprocess so the
         # forked Ansible worker never touches SSL (macOS + Python 3.12 safety).

@@ -1,0 +1,2 @@
+bugfixes:
+  - Include the normalized Gateway URL in persistent-manager identity keys so identical credentials cannot reuse a manager for another host (BUG-20261214-059).

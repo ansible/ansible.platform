@@ -1,0 +1,7 @@
+---
+bugfixes:
+  - >-
+    Controller CRUD lookups reject ambiguous matches instead of selecting the first
+    result; job_template and label additionally scope lookups to the requested
+    organization (https://issues.redhat.com/browse/AAP-100192).
+...
