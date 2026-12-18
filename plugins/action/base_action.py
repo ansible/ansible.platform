@@ -577,11 +577,9 @@ class BaseResourceActionPlugin(ActionBase):
     def _is_resource_not_found(exc: Exception) -> bool:
         """Return whether a find error represents an ordinary missing resource.
 
-        A bare HTTP 404 is not sufficient: endpoint and routing failures
-        also return 404.  When a response body is available, only treat
-        it as resource absence if the body is valid JSON (the API's
-        standard not-found shape).  HTML or non-JSON bodies indicate a
-        routing or reverse-proxy error that must surface to the caller.
+        Generic HTTP 404s are ambiguous: route failures may have no body or
+        return JSON too. Only the API's explicit model-miss detail is treated
+        as absence; other HTTP failures must surface to the caller.
 
         Args:
             exc: Error raised while looking up a resource.
@@ -600,12 +598,13 @@ class BaseResourceActionPlugin(ActionBase):
             status_code = getattr(getattr(exc, "response", None), "status_code", None)
         if status_code is None:
             status_code = getattr(exc, "code", None)
-        if str(status_code) == "404":
-            response_body = get_error_response_body(exc)
-            if response_body and not BaseResourceActionPlugin._is_json_response(response_body):
+        if status_code is not None:
+            if str(status_code) != "404":
                 return False
-            return True
+            return BaseResourceActionPlugin._is_explicit_resource_not_found_response(get_error_response_body(exc))
 
+        if not isinstance(exc, ValueError):
+            return False
         message = str(exc).lower()
         return (
             message == "not found"
@@ -615,20 +614,21 @@ class BaseResourceActionPlugin(ActionBase):
         )
 
     @staticmethod
-    def _is_json_response(body: str) -> bool:
-        """Return True if body looks like a JSON API response, not an HTML error page."""
-        stripped = body.strip()
-        if not stripped:
-            return True
-        if stripped.startswith(("<", "<!DOCTYPE", "<!doctype")):
+    def _is_explicit_resource_not_found_response(body: str) -> bool:
+        """Recognize the Gateway's model-specific JSON not-found response."""
+        if not body:
             return False
         try:
-            import json
-
-            json.loads(stripped)
-            return True
-        except (ValueError, TypeError):
+            payload = json.loads(body)
+        except (json.JSONDecodeError, TypeError):
             return False
+        if not isinstance(payload, dict) or "error" in payload:
+            return False
+        detail = payload.get("detail")
+        if not isinstance(detail, str):
+            return False
+        normalized_detail = detail.strip().casefold()
+        return normalized_detail.startswith("no ") and normalized_detail.endswith(" matches the given query.")
 
     @staticmethod
     def _is_resource_scope_mismatch(exc: Exception) -> bool:

@@ -529,20 +529,39 @@ class TestActionPreparation(unittest.TestCase):
                 self.assertEqual(manager.execute.call_args_list[0].kwargs["operation"], "find")
                 self.assertEqual(manager.execute.call_args_list[1].kwargs["operation"], "create")
 
-    def test_404_without_body_is_treated_as_resource_absence(self):
-        bare_404 = type(
+    def test_ambiguous_404_responses_do_not_attempt_create(self):
+        response_bodies = (None, {"error": "Route not found"}, {"detail": "Not found."})
+        for response_body in response_bodies:
+            with self.subTest(response_body=response_body):
+                details = {"status_code": 404}
+                if response_body is not None:
+                    details["response_body"] = response_body
+                api_error = type(
+                    "APIError",
+                    (Exception,),
+                    {"status_code": 404, "details": details, "response": None},
+                )()
+
+                self.assertFalse(BaseResourceActionPlugin._is_resource_not_found(api_error))
+                result, manager = self._run_present_with_find_error(api_error)
+                self.assertTrue(result["failed"])
+                manager.execute.assert_called_once_with(operation="find", module_name="example", ansible_data={"name": "resource", "value": 3})
+
+    def test_non_404_http_error_is_not_resource_absence(self):
+        server_error = type(
             "APIError",
-            (),
+            (Exception,),
             {
-                "status_code": 404,
-                "details": {"status_code": 404},
+                "status_code": 500,
+                "details": {"status_code": 500, "response_body": '{"detail":"No User matches the given query."}'},
                 "response": None,
             },
         )()
-        self.assertTrue(BaseResourceActionPlugin._is_resource_not_found(bare_404))
+
+        self.assertFalse(BaseResourceActionPlugin._is_resource_not_found(server_error))
 
     def test_long_json_response_body_is_classified_using_complete_body(self):
-        body = '{"detail": "' + ("x" * 1000) + '"}'
+        body = '{"detail": "No ' + ("User" + "x" * 1000) + ' matches the given query."}'
         error = type(
             "APIError",
             (),

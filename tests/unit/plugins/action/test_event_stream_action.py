@@ -154,7 +154,7 @@ class TestEventStreamActionCRUD(unittest.TestCase):
 
         def find_by_requested_name(operation, module_name, ansible_data):
             if ansible_data.get("name") == "old":
-                raise APIError("Not found", operation="find", status_code=404)
+                raise ValueError("Resource with name=old not found")
             if ansible_data.get("name") == "new":
                 return {"id": 100, "name": "new"}
             raise AssertionError("Unexpected lookup")
@@ -227,7 +227,7 @@ class TestEventStreamActionCRUD(unittest.TestCase):
         self.assertEqual([call.kwargs["ansible_data"]["name"] for call in manager.execute.call_args_list], ["old", "new"])
         self.assertNotIn("update", [call.kwargs["operation"] for call in manager.execute.call_args_list])
 
-    def test_missing_original_with_api_not_found_and_matching_target_is_idempotent(self):
+    def test_missing_original_with_empty_list_lookup_and_matching_target_is_idempotent(self):
         action = ActionModule.__new__(ActionModule)
         manager = MagicMock()
         action._client = manager
@@ -235,7 +235,7 @@ class TestEventStreamActionCRUD(unittest.TestCase):
 
         def find_renamed_resource(operation, module_name, ansible_data):
             if ansible_data["name"] == "old":
-                raise APIError("Not found", operation="find", status_code=404)
+                raise ValueError("Resource with name=old not found")
             return target
 
         manager.execute.side_effect = find_renamed_resource
@@ -265,7 +265,7 @@ class TestEventStreamActionCRUD(unittest.TestCase):
 
         self.assertEqual([call.kwargs["ansible_data"]["name"] for call in manager.execute.call_args_list], ["old", "new"])
 
-    def test_available_rename_target_handles_api_not_found(self):
+    def test_available_rename_target_handles_empty_list_lookup(self):
         action = ActionModule.__new__(ActionModule)
         manager = MagicMock()
         existing = {"id": 100, "name": "old"}
@@ -273,7 +273,7 @@ class TestEventStreamActionCRUD(unittest.TestCase):
         def find_available_target(operation, module_name, ansible_data):
             if ansible_data["name"] == "old":
                 return existing
-            raise APIError("Not found", operation="find", status_code=404)
+            raise ValueError("Resource with name=new not found")
 
         manager.execute.side_effect = find_available_target
         result = action._find_existing_resource(manager, {"name": "old", "new_name": "new", "state": "present"})
