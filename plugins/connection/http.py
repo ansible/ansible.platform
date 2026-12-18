@@ -306,7 +306,11 @@ class Connection(ConnectionBase):
         # socket path will match and we can reuse it.
         socket_dir = Path(tempfile.gettempdir()) / "ansible_platform"
         conn_info = ProcessManager.generate_connection_info(
-            identifier=inventory_hostname, socket_dir=socket_dir, gateway_config=gateway_config, task_env=task_env
+            identifier=inventory_hostname,
+            socket_dir=socket_dir,
+            gateway_config=gateway_config,
+            task_env=task_env,
+            manager_scope=str(os.getppid()),
         )
 
         expected_socket_path = str(conn_info.socket_path)

@@ -25,6 +25,15 @@ class APIRulebookActivationCopy_v1(BaseTransformMixin):
 class RulebookActivationCopyTransformMixin_v1(BaseTransformMixin):
     """Transform mixin for Rulebook Activation Copy API v1."""
 
+    # The activation list endpoint uses an icontains name filter.
+    find_list_requires_all_results = True
+    find_list_max_objects = 100000
+
+    @classmethod
+    def select_find_result(cls, list_result: dict, lookup_field: str, lookup_value: Any) -> dict:
+        """Select one exact activation name, ignoring case."""
+        return cls.select_exact_find_result(list_result, lookup_field, lookup_value, case_sensitive=False)
+
     @classmethod
     def from_ansible_data(cls, ansible_instance, context: Union[TransformContext, Dict[str, Any]]) -> "APIRulebookActivationCopy_v1":
         """Create API instance from Ansible dataclass."""

@@ -13,11 +13,15 @@ import threading
 import traceback
 import unittest
 import uuid
-from unittest.mock import MagicMock
-from urllib.parse import urlencode
+from unittest.mock import MagicMock, patch
+from urllib.parse import parse_qs, urlencode, urlsplit
 
 import pytest
+from ansible.plugins.action import ActionBase
+from ansible_collections.ansible.platform.plugins.action.job_template import ActionModule as JobTemplateAction
+from ansible_collections.ansible.platform.plugins.action.rulebook_activation_copy import ActionModule as RulebookActivationCopyAction
 from ansible_collections.ansible.platform.plugins.plugin_utils.manager.platform_manager import PlatformService
+from ansible_collections.ansible.platform.plugins.plugin_utils.manager.rpc_client import ManagerRPCClient
 from ansible_collections.ansible.platform.plugins.plugin_utils.platform.direct_client import DirectHTTPClient
 from ansible_collections.ansible.platform.plugins.plugin_utils.platform.exceptions import APIError
 from ansible_collections.ansible.platform.plugins.plugin_utils.platform.loader import DynamicClassLoader
@@ -239,6 +243,9 @@ def _client(client_mode: str):
         client._activity_lock = threading.Lock()
         client._active_waits = 0
         client.session = MagicMock()
+        client.request_timeout = 10
+        client.verify_ssl = True
+        client.ca_bundle = None
 
     client.base_url = BASE_URL
     client.api_versions = api_versions
@@ -247,6 +254,95 @@ def _client(client_mode: str):
     client.cache = {}
     client._make_request = MagicMock(return_value=response)
     return client
+
+
+def _run_job_template(client, client_mode, arguments):
+    manager = client
+    if client_mode == "persistent":
+        manager = ManagerRPCClient.__new__(ManagerRPCClient)
+        manager.service_proxy = client
+    action = JobTemplateAction.__new__(JobTemplateAction)
+    action._task = MagicMock(args=arguments, check_mode=False)
+    action._display = MagicMock(verbosity=0)
+    with patch.object(ActionBase, "run", return_value={}), patch.object(action, "_get_or_spawn_manager", return_value=(manager, None)):
+        return action.run(task_vars={})
+
+
+@pytest.mark.parametrize("client_mode", ["direct", "persistent"])
+def test_job_template_exists_only_resolves_lookup_fields(client_mode):
+    client = _client(client_mode)
+    template = {"id": 42, "name": "Deploy", "organization": 10}
+
+    def respond(method, url, **kwargs):
+        matches = [template] if urlsplit(url).path == "/api/controller/v2/job_templates/" else []
+        return _response({"count": len(matches), "results": matches}, direct=client_mode == "direct")
+
+    client._make_request.side_effect = respond
+
+    result = _run_job_template(client, client_mode, {"name": "Deploy", "organization": "10", "project": "Missing Project", "state": "exists"})
+
+    (request,) = client._make_request.call_args_list
+    assert request.args[0].upper() == "GET"
+    assert request.args[1].split("?")[0] == BASE_URL + "/api/controller/v2/job_templates/"
+    assert (result["exists"], result["job_template"]["id"]) == (True, 42)
+
+
+@pytest.mark.parametrize("client_mode", ["direct", "persistent"])
+@pytest.mark.parametrize("project", ["222", "Deployment project"])
+def test_job_template_copy_updates_to_a_same_named_project_in_another_organization(client_mode, project):
+    client = _client(client_mode)
+    endpoint = "/api/controller/v2/job_templates/"
+    unrelated_template = {"id": 41, "name": "Deploy", "organization": 30}
+    copied_template = {"id": 42, "name": "Deploy", "organization": 10, "project": 111}
+    updated_template = {**copied_template, "organization": 20, "project": 222}
+    writes = []
+
+    def respond(method, url, **kwargs):
+        request = urlsplit(url)
+        method = method.upper()
+        if method != "GET":
+            writes.append((method, request.path))
+        if (method, request.path) == ("POST", f"{endpoint}18/copy/"):
+            body = copied_template
+        elif (method, request.path) == ("PATCH", f"{endpoint}42/"):
+            assert kwargs["json"]["project"] == 222
+            body = updated_template
+        elif method == "GET" and (request.path == "/api/controller/v2/projects/" or request.path.rstrip("/") == endpoint.rstrip("/")):
+            query = parse_qs(request.query)
+            query.update({key: [str(value)] for key, value in (kwargs.get("params") or {}).items()})
+            if request.path == "/api/controller/v2/projects/":
+                assert query == {"name": [project], "organization": ["20"]}
+                matches = [{"id": 222, "name": project}]
+            else:
+                matches = [] if query.get("organization") == ["20"] else [unrelated_template]
+            body = {"count": len(matches), "results": matches}
+        elif (method, request.path) == ("GET", f"{endpoint}42/"):
+            body = copied_template
+        elif method == "GET" and request.path in {"/api/controller/v2/projects/111/", "/api/controller/v2/projects/222/"}:
+            body = {"name": "Deployment project"}
+        else:
+            pytest.fail(f"Unexpected request: {method} {url}")
+        return _response(body, direct=client_mode == "direct")
+
+    client._make_request.side_effect = respond
+    client.session.post.side_effect = lambda url, **kwargs: respond("POST", url, **kwargs)
+
+    result = _run_job_template(client, client_mode, {"name": "Deploy", "organization": "20", "project": project, "copy_from": "18"})
+
+    assert writes == [("POST", f"{endpoint}18/copy/"), ("PATCH", f"{endpoint}42/")]
+    assert (result["changed"], result["failed"], result["job_template"]["id"]) == (True, False, 42)
+
+
+@pytest.mark.parametrize("client_mode", ["direct", "persistent"])
+def test_job_template_copy_reuses_an_existing_destination_with_a_numeric_name(client_mode):
+    client = _client(client_mode)
+    template = {"id": 90, "name": "42", "organization": 20}
+    client._make_request.side_effect = [_response({"count": 1, "results": [template]}, direct=client_mode == "direct")]
+
+    result = _run_job_template(client, client_mode, {"name": "42", "organization": "20", "copy_from": "18"})
+
+    client._make_request.assert_called_once()
+    assert (result["changed"], result["failed"], result["job_template"]["id"]) == (False, False, 90)
 
 
 def _update_responder(client_mode: str, current: dict, patch_response: dict | None = None, patch_error: APIError | None = None):
@@ -401,7 +497,14 @@ class TestMigratedFindRequestContracts(unittest.TestCase):
                     self.assertEqual(request.args[0].upper(), "GET")
                     query = FIND_QUERY_PARAMETERS[module_name]
                     expected_url = BASE_URL + endpoint
-                    persistent_query = client_mode == "persistent" and module_name in {"eda_credential_input_source", "eda_project"}
+                    persistent_query = client_mode == "persistent" and module_name in {
+                        "eda_credential",
+                        "eda_credential_input_source",
+                        "eda_credential_type",
+                        "eda_project",
+                        "rulebook_activation",
+                        "rulebook_activation_copy",
+                    }
                     if not persistent_query:
                         expected_url += "?" + urlencode(query)
                     self.assertEqual(request.args[1], expected_url)
@@ -957,6 +1060,31 @@ class TestCustomMigrationAPIContracts(unittest.TestCase):
                             body = json.loads(body)
                         self.assertEqual(body, payload)
                     self.assertEqual(result, response_body)
+
+    def test_activation_copy_posts_to_the_exact_source_id(self):
+        for client_mode in ("direct", "persistent"):
+            with self.subTest(client=client_mode):
+                client = _client(client_mode)
+                manager = client
+                if client_mode == "persistent":
+                    manager = ManagerRPCClient.__new__(ManagerRPCClient)
+                    manager.service_proxy = client
+
+                first_page = {"count": 2, "results": [{"id": 41, "name": "pre-deploy"}], "next": "/api/eda/v1/activations/?name=deploy&page=2"}
+                second_page = {"count": 2, "results": [{"id": 42, "name": "Deploy"}], "next": None}
+                copied_activation = {"id": 43, "name": "Contract Copy"}
+                client._make_request.side_effect = [_response(body, direct=client_mode == "direct") for body in (first_page, second_page, copied_activation)]
+                action = RulebookActivationCopyAction.__new__(RulebookActivationCopyAction)
+                action._task = MagicMock(args={"name": "Contract Copy", "copy_from": "deploy"}, check_mode=False)
+                action._display = MagicMock(verbosity=0)
+
+                with patch.object(ActionBase, "run", return_value={}), patch.object(action, "_get_or_spawn_manager", return_value=(manager, None)):
+                    result = action.run(task_vars={})
+
+                requests = client._make_request.call_args_list
+                self.assertEqual(requests[-1].args[1], BASE_URL + "/api/eda/v1/activations/42/copy/")
+                self.assertEqual([request.args[0].upper() for request in requests], ["GET", "GET", "POST"])
+                self.assertEqual(result, {"changed": True, "failed": False, "id": 43, "rulebook_activation_copy": copied_activation})
 
     def test_controller_settings_singleton_uses_get_and_patch_contracts(self):
         current = {"SETTING_A": "old"}
