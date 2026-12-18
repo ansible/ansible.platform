@@ -8,6 +8,8 @@
   ansible.builtin.set_fact:
     cred_name: "EDA-Credential-Test-{{ test_id }}"
     cred_copy_name: "EDA-Credential-Copy-{{ test_id }}"
+    cred_prefix_name: "EDA-Credential-Prefix-{{ test_id }}"
+    cred_prefix_shadow_name: "EDA-Credential-Prefix-{{ test_id }}-shadow"
 
 - name: Run Tests
   module_defaults:
@@ -55,6 +57,101 @@
           - create_result is changed
           - create_result.eda_credential.id is defined
           - create_result.eda_credential.name == cred_name
+
+    # <Prefix collision regression> -------------------
+    - name: Create a credential whose name starts with an unused lookup name
+      ansible.platform.eda_credential:
+        name: "{{ cred_prefix_shadow_name }}"
+        description: "Prefix lookup regression test"
+        credential_type: "Source Control"
+        organization: Default
+        inputs:
+          username: "prefix-test-user-{{ test_id }}"
+          password: "prefix-test-pass-{{ test_id }}"
+        state: present
+      register: prefix_shadow_create
+
+    - name: Assert prefix-collision credential was created
+      ansible.builtin.assert:
+        that:
+          - prefix_shadow_create is changed
+          - prefix_shadow_create.eda_credential.name == cred_prefix_shadow_name
+
+    - name: Delete by a name that only matches the credential prefix
+      ansible.platform.eda_credential:
+        name: "{{ cred_prefix_name }}"
+        state: absent
+      register: prefix_delete_missing_result
+
+    - name: Assert a prefix-only lookup did not delete the credential
+      ansible.builtin.assert:
+        that:
+          - prefix_delete_missing_result is not changed
+
+    - name: Create a credential using the exact shorter name
+      ansible.platform.eda_credential:
+        name: "{{ cred_prefix_name }}"
+        description: "Exact prefix lookup regression test"
+        credential_type: "Source Control"
+        organization: Default
+        inputs:
+          username: "exact-test-user-{{ test_id }}"
+          password: "exact-test-pass-{{ test_id }}"
+        state: present
+      register: prefix_exact_create
+
+    - name: Assert the exact name created a separate credential
+      ansible.builtin.assert:
+        that:
+          - prefix_exact_create is changed
+          - prefix_exact_create.eda_credential.id != prefix_shadow_create.eda_credential.id
+          - prefix_exact_create.eda_credential.name == cred_prefix_name
+
+    - name: Verify the longer prefix-collision credential still exists
+      ansible.platform.eda_credential:
+        name: "{{ cred_prefix_shadow_name }}"
+        state: exists
+      register: prefix_shadow_exists
+
+    - name: Assert the longer credential remains unchanged
+      ansible.builtin.assert:
+        that:
+          - prefix_shadow_exists.exists | bool
+          - prefix_shadow_exists.eda_credential.id == prefix_shadow_create.eda_credential.id
+
+    - name: Delete the exact shorter-name credential
+      ansible.platform.eda_credential:
+        name: "{{ cred_prefix_name }}"
+        state: absent
+      register: prefix_exact_delete
+
+    - name: Assert the exact shorter-name credential was deleted
+      ansible.builtin.assert:
+        that:
+          - prefix_exact_delete is changed
+
+    - name: Verify the exact shorter-name credential is absent
+      ansible.platform.eda_credential:
+        name: "{{ cred_prefix_name }}"
+        state: exists
+      register: prefix_exact_exists_after_delete
+
+    - name: Assert the exact shorter-name credential no longer exists
+      ansible.builtin.assert:
+        that:
+          - not (prefix_exact_exists_after_delete.exists | bool)
+
+    - name: Verify deleting the exact name did not delete its prefix match
+      ansible.platform.eda_credential:
+        name: "{{ cred_prefix_shadow_name }}"
+        state: exists
+      register: prefix_shadow_after_delete
+
+    - name: Assert the longer credential remains after the exact delete
+      ansible.builtin.assert:
+        that:
+          - prefix_shadow_after_delete.exists | bool
+          - prefix_shadow_after_delete.eda_credential.id == prefix_shadow_create.eda_credential.id
 
     # <Idempotency> -------------------
     - name: Re-create same credential (idempotent — inputs are write-only)
@@ -167,6 +264,18 @@
     - name: Cleanup — delete copied credential
       ansible.platform.eda_credential:
         name: "{{ cred_copy_name }}"
+        state: absent
+      failed_when: false
+
+    - name: Cleanup — delete exact prefix-test credential
+      ansible.platform.eda_credential:
+        name: "{{ cred_prefix_name }}"
+        state: absent
+      failed_when: false
+
+    - name: Cleanup — delete prefix-collision credential
+      ansible.platform.eda_credential:
+        name: "{{ cred_prefix_shadow_name }}"
         state: absent
       failed_when: false
 ...

@@ -82,6 +82,43 @@ class BaseTransformMixin(ABC):
             raise ValueError(f"Resource with {lookup_field}={lookup_value} matched multiple resources")
 
     @classmethod
+    def select_exact_find_result(cls, list_result: dict, lookup_field: str, lookup_value: Any, *, case_sensitive: bool = True) -> dict:
+        """Select one exact value from list results, ignoring server-side partial matches.
+
+        Args:
+            list_result: API response containing a ``results`` list.
+            lookup_field: Result field to compare.
+            lookup_value: Requested field value.
+            case_sensitive: Whether string matching should preserve case.
+
+        Returns:
+            The single result whose field exactly matches ``lookup_value``.
+
+        Raises:
+            ValueError: If no exact match exists or more than one exact match exists.
+        """
+        results = list_result.get("results", [])
+        target = str(lookup_value)
+        if not case_sensitive:
+            target = target.casefold()
+        matches = []
+        for item in results:
+            value = item.get(lookup_field)
+            if value is None:
+                continue
+            candidate = str(value)
+            if not case_sensitive:
+                candidate = candidate.casefold()
+            if candidate == target:
+                matches.append(item)
+
+        if not matches:
+            raise ValueError(f"Resource with {lookup_field}={lookup_value} not found")
+        if len(matches) > 1:
+            raise ValueError(f"Resource with {lookup_field}={lookup_value} matched multiple resources")
+        return matches[0]
+
+    @classmethod
     def select_find_result(cls, list_result: dict, lookup_field: str, lookup_value: Any) -> dict:
         """Select the resource returned by a list-based find operation.
 
