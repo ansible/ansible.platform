@@ -1,0 +1,2 @@
+bugfixes:
+  - Scope persistent-manager identities to the owning Ansible playbook process so concurrent playbooks do not share stale caches (BUG-20261214-171).

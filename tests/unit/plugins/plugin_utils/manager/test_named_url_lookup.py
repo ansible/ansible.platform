@@ -589,6 +589,82 @@ class TestResourceLookup(unittest.TestCase):
             key_two = client._resource_lookup_cache_key("controller", "inventories", "name", "Shared", {"organization": 2})
             self.assertNotEqual(key_one, key_two)
 
+    def test_eda_credential_lookup_rejects_prefix_only_match_even_with_a_cached_id(self):
+        for client in (_service(), _direct_client()):
+            cache_key = client._resource_lookup_cache_key("eda", "eda-credentials", "name", "web")
+            client.cache[cache_key] = 71
+            _set_responses(client, _response(body={"count": 1, "results": [{"id": 71, "name": "webhook-prod"}]}))
+
+            with self.subTest(client=type(client).__name__), self.assertRaises(ResourceNotFoundError):
+                client.lookup_resource_id("eda-credentials", "name", "web", service="eda", require_unique=False)
+
+    def test_eda_credential_lookup_selects_exact_name_across_pages(self):
+        for client in (_service(), _direct_client()):
+            _set_responses(
+                client,
+                _response(
+                    body={
+                        "count": 2,
+                        "results": [{"id": 71, "name": "webhook-prod"}],
+                        "next": "/api/eda/v2/eda-credentials/?page=2",
+                    }
+                ),
+                _response(body={"count": 2, "results": [{"id": 72, "name": "web"}], "next": None}),
+            )
+
+            with self.subTest(client=type(client).__name__):
+                self.assertEqual(client.lookup_resource_id("eda-credentials", "name", "web", service="eda"), 72)
+                self.assertEqual(len(_request_calls(client)), 2)
+
+    def test_eda_activation_lookup_is_exact_but_case_insensitive(self):
+        for client in (_service(), _direct_client()):
+            _set_responses(
+                client,
+                _response(
+                    body={
+                        "count": 2,
+                        "results": [{"id": 71, "name": "production-deploy-hook"}],
+                        "next": "/api/eda/v2/activations/?page=2",
+                    }
+                ),
+                _response(body={"count": 2, "results": [{"id": 72, "name": "DEPLOY"}], "next": None}),
+            )
+
+            with self.subTest(client=type(client).__name__):
+                self.assertEqual(client.lookup_resource_id("activations", "name", "deploy", service="eda"), 72)
+                self.assertEqual(len(_request_calls(client)), 2)
+
+    def test_eda_activation_lookup_rejects_substring_only_match(self):
+        for client in (_service(), _direct_client()):
+            _set_responses(client, _response(body={"count": 1, "results": [{"id": 71, "name": "production-deploy-hook"}]}))
+
+            with self.subTest(client=type(client).__name__), self.assertRaises(ResourceNotFoundError):
+                client.lookup_resource_id("activations", "name", "deploy", service="eda")
+
+    def test_eda_rulebook_lookup_ignores_case_within_the_requested_project(self):
+        for client in (_service(), _direct_client()):
+            _set_responses(
+                client,
+                _response(body={"count": 2, "results": [{"id": 71, "name": "pre-deploy.yml"}, {"id": 72, "name": "Deploy.yml"}]}),
+            )
+
+            with self.subTest(client=type(client).__name__):
+                result = client.lookup_resource_id("rulebooks", "name", "deploy.yml", service="eda", extra_query_params={"project_id": 9})
+
+                self.assertEqual(result, 72)
+                (request,) = _request_calls(client)
+                self.assertEqual(_request_filters(client, request), {"name": ["deploy.yml"], "project_id": ["9"]})
+
+    def test_eda_lookup_rejects_duplicate_exact_names(self):
+        for client in (_service(), _direct_client()):
+            _set_responses(
+                client,
+                _response(body={"count": 3, "results": [{"id": 71, "name": "web"}, {"id": 72, "name": "web"}, {"id": 73, "name": "webhook-prod"}]}),
+            )
+
+            with self.subTest(client=type(client).__name__), self.assertRaisesRegex(ValueError, "matched multiple resources"):
+                client.lookup_resource_id("eda-credentials", "name", "web", service="eda")
+
     def test_unique_lookup_bypasses_first_match_cache(self):
         for client in (_service(), _direct_client()):
             _set_responses(

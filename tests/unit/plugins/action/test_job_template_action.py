@@ -13,6 +13,7 @@ from ansible.plugins.action import ActionBase
 from ansible_collections.ansible.platform.plugins.action.base_action import BaseResourceActionPlugin
 from ansible_collections.ansible.platform.plugins.action.job_template import BASE_PATH, ActionModule
 from ansible_collections.ansible.platform.plugins.plugin_utils.api.controller.v2.job_template import JobTemplateTransformMixin_v2
+from ansible_collections.ansible.platform.plugins.plugin_utils.platform.exceptions import ResourceNotFoundError
 from ansible_collections.ansible.platform.plugins.plugin_utils.platform.types import TransformContext
 
 __metaclass__ = type
@@ -275,7 +276,8 @@ class TestCopyFrom(unittest.TestCase):
     def test_copy_from_calls_copy_resource_before_crud(self):
         action = _action({"name": "Ping copy", "copy_from": "Ping", "state": "present"})
         manager = MagicMock()
-        manager.search_api.return_value = {"results": []}
+        manager.execute.side_effect = [ValueError("not found"), {"id": 9, "name": "Ping copy"}]
+        manager.copy_resource.return_value = {"id": 9}
 
         with patch.object(ActionBase, "run", return_value={}):
             with patch.object(action, "_get_or_spawn_manager", return_value=(manager, None)):
@@ -288,7 +290,7 @@ class TestCopyFrom(unittest.TestCase):
     def test_copy_from_does_not_copy_existing_destination(self):
         action = _action({"name": "Ping copy", "copy_from": "Ping", "state": "present"})
         manager = MagicMock()
-        manager.search_api.return_value = {"results": [{"id": 9, "name": "Ping copy"}]}
+        manager.execute.return_value = {"id": 9, "name": "Ping copy"}
 
         with patch.object(ActionBase, "run", return_value={}):
             with patch.object(action, "_get_or_spawn_manager", return_value=(manager, None)):
@@ -308,9 +310,22 @@ class TestCopyFrom(unittest.TestCase):
 
         manager.copy_resource.assert_not_called()
 
+    def test_copy_from_fails_before_writing_if_organization_is_missing(self):
+        action = _action({"name": "Ping copy", "copy_from": "Ping", "organization": "Missing org"})
+        manager = MagicMock()
+        manager.lookup_resource_id.side_effect = ResourceNotFoundError("Resource 'organizations' with name=Missing org not found")
+
+        with patch.object(ActionBase, "run", return_value={}), patch.object(action, "_get_or_spawn_manager", return_value=(manager, None)):
+            result = action.run(task_vars={})
+
+        self.assertTrue(result["failed"])
+        self.assertFalse(result["changed"])
+        manager.copy_resource.assert_not_called()
+
     def test_copy_from_failure_returns_failed_result_without_crud(self):
         action = _action({"name": "Ping copy", "copy_from": "Missing", "state": "present"})
         manager = MagicMock()
+        manager.execute.side_effect = ValueError("not found")
         manager.copy_resource.side_effect = ValueError("Could not find job_template 'Missing' to copy from")
 
         with patch.object(ActionBase, "run", return_value={}):
