@@ -157,6 +157,16 @@ def test_include_metadata(plugin, client, monkeypatch):
     assert plugin.inventory.groups["all"].vars["tower_metadata"] == expected
 
 
+@pytest.mark.parametrize("config", [{"license_info": None}, {"license_info": {}}, {}])
+def test_include_metadata_without_license_type(plugin, client, monkeypatch, config):
+    set_options(plugin, monkeypatch, include_metadata=True)
+    client.search_api.side_effect = lambda endpoint, query_params=None, service="gateway": config if endpoint == "config/" else SCRIPT
+    plugin.parse(plugin.inventory, None, "controller.yml")
+
+    expected = {"license_type": "unknown", "version": "unknown", "ansible_version": "unknown"}
+    assert plugin.inventory.groups["all"].vars["controller_metadata"] == expected
+
+
 def test_api_error_is_parser_error_and_client_is_closed(plugin, client, monkeypatch):
     set_options(plugin, monkeypatch)
     client.search_api.side_effect = RuntimeError("404 Not Found")

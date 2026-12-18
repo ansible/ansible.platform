@@ -195,7 +195,7 @@ class InventoryModule(BaseInventoryPlugin):
         self._populate(script)
 
         if config_data is not None:
-            server_data = {"license_type": config_data.get("license_info", {}).get("license_type", "unknown")}
+            server_data = {"license_type": (config_data.get("license_info") or {}).get("license_type", "unknown")}
             for key in ("version", "ansible_version"):
                 server_data[key] = config_data.get(key, "unknown")
             self.inventory.set_variable("all", "tower_metadata", server_data)
