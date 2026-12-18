@@ -7,6 +7,9 @@
 - name: Preset vars
   ansible.builtin.set_fact:
     organization_name: "GW-Collection-Test-Organization-{{ test_id }}"
+    ig_order_org_name: "GW-Collection-Test-Org-IG-Order-{{ test_id }}"
+    ig_order_ig_a: "GW-Collection-Test-Org-IG-A-{{ test_id }}"
+    ig_order_ig_b: "GW-Collection-Test-Org-IG-B-{{ test_id }}"
 
 - name: Run Tests
   module_defaults:
@@ -152,6 +155,130 @@
         that:
           - not controller_org_settings_repeat.changed
 
+    # <AAP-105979 instance group priority order> ---
+    - name: Create a test-owned organization for instance group priority order
+      ansible.platform.organization:
+        name: "{{ ig_order_org_name }}"
+      register: ig_order_org
+
+    - name: Resolve the Controller organization for IG order coverage
+      ansible.builtin.set_fact:
+        ig_order_controller_org: >-
+          {{ query('ansible.platform.platform_api', '/api/controller/v2/organizations/',
+                   query_params={'name': ig_order_org_name}, expect_one=true, **connection_info) | first }}
+
+    - name: Create instance groups for organization priority order coverage
+      ansible.platform.instance_group:
+        name: "{{ item }}"
+        state: present
+      loop:
+        - "{{ ig_order_ig_a }}"
+        - "{{ ig_order_ig_b }}"
+
+    - name: Apply initial organization instance group priority order
+      ansible.platform.organization:
+        name: "{{ ig_order_org_name }}"
+        instance_groups:
+          - "{{ ig_order_ig_a }}"
+          - "{{ ig_order_ig_b }}"
+      register: org_ig_order_apply
+
+    - name: Read persisted organization instance group order
+      ansible.builtin.set_fact:
+        org_ig_order_names: >-
+          {{ query('ansible.platform.platform_api',
+                   '/api/controller/v2/organizations/' ~ ig_order_controller_org.id ~ '/instance_groups/',
+                   return_all=true, **connection_info) | map(attribute='name') | list }}
+
+    - name: Assert initial organization instance group priority was persisted
+      ansible.builtin.assert:
+        that:
+          - org_ig_order_apply is changed
+          - org_ig_order_names == [ig_order_ig_a, ig_order_ig_b]
+
+    - name: Predict instance group reorder in check mode
+      ansible.platform.organization:
+        name: "{{ ig_order_org_name }}"
+        instance_groups:
+          - "{{ ig_order_ig_b }}"
+          - "{{ ig_order_ig_a }}"
+      check_mode: true
+      register: org_ig_order_check
+
+    - name: Assert check mode predicts a reorder without writing
+      ansible.builtin.assert:
+        that:
+          - org_ig_order_check is changed
+
+    - name: Confirm check mode did not change persisted order
+      ansible.builtin.set_fact:
+        org_ig_order_names_after_check: >-
+          {{ query('ansible.platform.platform_api',
+                   '/api/controller/v2/organizations/' ~ ig_order_controller_org.id ~ '/instance_groups/',
+                   return_all=true, **connection_info) | map(attribute='name') | list }}
+
+    - name: Assert persisted order is unchanged after check mode
+      ansible.builtin.assert:
+        that:
+          - org_ig_order_names_after_check == org_ig_order_names
+
+    - name: Apply organization instance group reorder
+      ansible.platform.organization:
+        name: "{{ ig_order_org_name }}"
+        instance_groups:
+          - "{{ ig_order_ig_b }}"
+          - "{{ ig_order_ig_a }}"
+      register: org_ig_order_reorder
+
+    - name: Read reordered organization instance groups
+      ansible.builtin.set_fact:
+        org_ig_order_names_reordered: >-
+          {{ query('ansible.platform.platform_api',
+                   '/api/controller/v2/organizations/' ~ ig_order_controller_org.id ~ '/instance_groups/',
+                   return_all=true, **connection_info) | map(attribute='name') | list }}
+
+    - name: Assert reorder persisted and reported changed
+      ansible.builtin.assert:
+        that:
+          - org_ig_order_reorder is changed
+          - org_ig_order_names_reordered == [ig_order_ig_b, ig_order_ig_a]
+
+    - name: Reapply the same organization instance group order
+      ansible.platform.organization:
+        name: "{{ ig_order_org_name }}"
+        instance_groups:
+          - "{{ ig_order_ig_b }}"
+          - "{{ ig_order_ig_a }}"
+      register: org_ig_order_converge
+
+    - name: Assert repeating the requested order converges
+      ansible.builtin.assert:
+        that:
+          - org_ig_order_converge is not changed
+
+    - name: Reject unknown numeric instance group id before changing associations
+      ansible.platform.organization:
+        name: "{{ ig_order_org_name }}"
+        instance_groups:
+          - "{{ ig_order_ig_b }}"
+          - "{{ ig_order_ig_a }}"
+          - 999999999
+      register: org_ig_order_bad_id
+      failed_when: org_ig_order_bad_id is not failed
+
+    - name: Confirm unknown id left persisted order unchanged
+      ansible.builtin.set_fact:
+        org_ig_order_names_after_bad_id: >-
+          {{ query('ansible.platform.platform_api',
+                   '/api/controller/v2/organizations/' ~ ig_order_controller_org.id ~ '/instance_groups/',
+                   return_all=true, **connection_info) | map(attribute='name') | list }}
+
+    - name: Assert persisted order is unchanged after rejected unknown id
+      ansible.builtin.assert:
+        that:
+          - org_ig_order_names_after_bad_id == [ig_order_ig_b, ig_order_ig_a]
+    # </AAP-105979 instance group priority order> ---
+
     # </Controller Organization Overlays> ---
 
     # </Organizations> ------------------
@@ -197,6 +324,21 @@
               loop: "{{ default_controller_org_original.associations | default({}) | dict2items | subelements('value') }}"
               delegate_to: localhost
       always:
+        - name: Delete temporary organization instance groups
+          ansible.platform.instance_group:
+            name: "{{ item }}"
+            state: absent
+          loop:
+            - "{{ ig_order_ig_a | default('GW-Collection-Test-Org-IG-A-' ~ test_id) }}"
+            - "{{ ig_order_ig_b | default('GW-Collection-Test-Org-IG-B-' ~ test_id) }}"
+          when: test_id is defined
+
+        - name: Delete the IG-order test organization
+          ansible.platform.organization:
+            name: "{{ ig_order_org_name | default('GW-Collection-Test-Org-IG-Order-' ~ test_id) }}"
+            state: absent
+          when: test_id is defined
+
         - name: Delete Organizations
           ansible.platform.organization:
             name: "{{ item }}"
