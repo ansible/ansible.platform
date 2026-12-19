@@ -1,0 +1,7 @@
+---
+minor_changes:
+  - >-
+    connection/http - add ``tunnel`` options to carry Gateway API traffic over an SSH
+    tunnel when the controller cannot reach the Gateway API port directly. The Gateway
+    URL is left unchanged, so TLS hostname verification still applies; only the socket
+    moves.
