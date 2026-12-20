@@ -1335,10 +1335,11 @@ class PlatformService(BaseAPIClient):
         mutated = False
         try:
             for operation, rid in write_ops:
-                _post_association(operation, rid)
+                # Mark before the write: a lost response can hide a committed change.
                 mutated = True
+                _post_association(operation, rid)
                 changed = True
-        except ValueError as apply_error:
+        except Exception as apply_error:
             if ordered and mutated:
                 try:
                     self._restore_ordered_associations(assoc_path, association_field, original_ids, service, _post_association)

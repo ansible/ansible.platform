@@ -634,22 +634,26 @@ class DirectHTTPClient(BaseAPIClient):
         mutated = False
         try:
             for operation, rid in write_ops:
-                _post_association(operation, rid)
+                # Mark before the write: a lost response can hide a committed change.
                 mutated = True
+                _post_association(operation, rid)
                 changed = True
-        except APIError as apply_error:
+        except Exception as apply_error:
             if ordered and mutated:
                 try:
                     self._restore_ordered_associations(assoc_path, association_field, original_ids, service, _post_association)
                 except Exception as restore_error:
-                    raise APIError(
-                        message=self._format_association_restore_error(str(apply_error), association_field, restore_error),
-                        operation=apply_error.operation,
-                        resource=apply_error.resource,
-                        details={**apply_error.details, "restore_error": str(restore_error)},
-                        status_code=apply_error.status_code,
-                        response_body=apply_error.response_body,
-                    ) from apply_error
+                    message = self._format_association_restore_error(str(apply_error), association_field, restore_error)
+                    if isinstance(apply_error, APIError):
+                        raise APIError(
+                            message=message,
+                            operation=apply_error.operation,
+                            resource=apply_error.resource,
+                            details={**apply_error.details, "restore_error": str(restore_error)},
+                            status_code=apply_error.status_code,
+                            response_body=apply_error.response_body,
+                        ) from apply_error
+                    raise RuntimeError(message) from apply_error
             raise
         return changed
 

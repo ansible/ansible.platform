@@ -303,6 +303,41 @@ class TestManageAssociations(unittest.TestCase):
             ],
         )
 
+    def test_ordered_transport_failure_after_write_restores_original_order(self):
+        """Transport errors after a committed write must still trigger restore."""
+        self.client.search_api.side_effect = [
+            {"results": [{"id": 1}]},
+            {"id": 2},
+            {"results": []},
+        ]
+
+        def _post(method, url, operation=None, resource=None, json=None, **kwargs):
+            if json == {"id": 2, "associate": True}:
+                raise OSError("connection lost")
+            return _http_resp()
+
+        with unittest.mock.patch.object(self.client, "_make_request", side_effect=_post) as mock_request:
+            with self.assertRaises(OSError):
+                self.client.manage_associations(
+                    "/api/controller/v2/organizations",
+                    7,
+                    "instance_groups",
+                    [2],
+                    "instance_groups",
+                    "name",
+                    service="controller",
+                )
+
+        payloads = [call.kwargs["json"] for call in mock_request.call_args_list]
+        self.assertEqual(
+            payloads,
+            [
+                {"id": 1, "disassociate": True},
+                {"id": 2, "associate": True},
+                {"id": 1, "associate": True},
+            ],
+        )
+
     def test_current_associations_are_paginated(self):
         """Regression test: associations beyond page 1 must not be treated as absent."""
         self.client.search_api.return_value = {"results": [{"id": i} for i in range(1, 31)]}
