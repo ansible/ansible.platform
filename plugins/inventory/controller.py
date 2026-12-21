@@ -35,7 +35,7 @@ options:
       - Primary key values are accepted as strings or integers; named URL slugs must be strings.
       - Named URL slugs follow the syntax C(inventory_name++organization_name).
       - Names may contain spaces and URL-reserved characters such as C(#), C(?), C(&) or C(%); they are percent-encoded before the request.
-        A C(+) inside a name must be written as C([+]) and a C(/) as C(%2F), matching the C(named_url) Controller reports for the inventory.
+        Write C(+) as C([+]) and C(/) as C(%2F), matching the C(named_url) Controller reports for the inventory. A literal C(/) is rejected.
       - Controller decodes named URL components, so a C(%) followed by two hexadecimal digits is read as an escape
         (C(Demo%20Inventory) selects C(Demo Inventory)). Write a literal C(%) as C(%25); for example, the inventory named
         C(Demo%20Inventory) is C(Demo%2520Inventory++Default).
@@ -168,10 +168,12 @@ class InventoryModule(BaseInventoryPlugin):
                 raise AnsibleOptionsError(
                     "Invalid type for configuration option inventory_id, not integer, and cannot convert to string: {0}".format(to_native(e))
                 ) from e
+        if "/" in inventory_id:
+            raise AnsibleOptionsError("inventory_id cannot contain a literal '/'. Use %2F for a slash in an inventory or organization name.")
         # Controller decodes named URL components after the path itself is
         # decoded, so encoding the whole slug works for both raw names and the
         # already-encoded named_url form. "+" is the component delimiter.
-        return quote(inventory_id.replace("/", ""), safe="+[]")
+        return quote(inventory_id, safe="+[]")
 
     def _fetch(self, client, endpoint, query_params=None):
         try:

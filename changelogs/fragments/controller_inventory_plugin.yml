@@ -4,6 +4,7 @@ minor_changes:
     controller inventory plugin - migrate the controller inventory plugin from awx.awx as ansible.platform.controller.
     It reads Controller inventories through the Platform Gateway and percent-encodes named URL slugs so inventory names
     with spaces or characters such as #, ?, & and % work (https://issues.redhat.com/browse/AAP-92637).
+    Use %2F for a slash in an inventory or organization name. A literal slash is rejected rather than silently removed.
   - >-
     controller inventory plugin - credentials come only from the inventory file or the AAP_*/GATEWAY_* environment
     variables. Unlike awx.awx.controller, tower_cli.cfg files and the CONTROLLER_*/TOWER_* credential variables are not
