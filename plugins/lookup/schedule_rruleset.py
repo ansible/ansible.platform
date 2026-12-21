@@ -228,7 +228,7 @@ class LookupModule(LookupBase):
             values = [values]
         elif isinstance(values, str):
             values = values.split(",")
-        else:
+        elif not isinstance(values, (list, tuple)):
             raise AnsibleError("In rule {0} {1} must be an integer or a list of integers".format(rule_number, field_name))
 
         return_values = []
@@ -244,7 +244,7 @@ class LookupModule(LookupBase):
         values = rule[field_name]
         if isinstance(values, str):
             values = values.split(",")
-        elif not isinstance(values, list):
+        elif not isinstance(values, (list, tuple)):
             raise AnsibleError("In rule {0} {1} must be a string or a list of strings".format(rule_number, field_name))
 
         return_values = []
