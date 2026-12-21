@@ -4,6 +4,7 @@ import pytest
 from ansible.errors import AnsibleError
 from ansible_collections.ansible.platform.plugins.lookup import schedule_rrule
 from ansible_collections.ansible.platform.plugins.lookup.schedule_rrule import LookupModule
+from dateutil import tz
 
 
 @pytest.mark.parametrize(
@@ -59,6 +60,26 @@ def test_get_rrule(frequency, kwargs, expected):
 def test_get_rrule_errors(frequency, kwargs, message):
     with pytest.raises(AnsibleError, match=message):
         LookupModule().get_rrule(frequency, kwargs)
+
+
+@pytest.mark.parametrize(
+    ("end_on", "expected_until"),
+    [
+        # 01:30 happens twice on 2024-11-03; Controller resolves a local UNTIL to the first (EDT) one.
+        pytest.param("2024-11-03 01:30:00", "20241103T053000Z", id="ambiguous-fall-back"),
+        # 02:30 does not exist on 2027-03-14; Controller uses the post-transition (EDT) offset.
+        pytest.param("2027-03-14 02:30:00", "20270314T063000Z", id="nonexistent-spring-forward"),
+    ],
+)
+def test_until_matches_controller_dst_coercion(end_on, expected_until):
+    result = LookupModule().get_rrule("day", {"start_date": "2024-11-01 01:45:00", "end_on": end_on, "timezone": "America/New_York"})[0]
+    assert "UNTIL={0};".format(expected_until) in result
+
+
+def test_until_rejects_timezone_missing_from_dateutil(monkeypatch):
+    monkeypatch.setattr(tz, "gettz", lambda name: None)
+    with pytest.raises(AnsibleError, match="Timezone America/New_York is not available in python-dateutil"):
+        LookupModule().get_rrule("day", {"end_on": "2027-03-14", "timezone": "America/New_York"})
 
 
 def test_lookup_run_requires_one_term():

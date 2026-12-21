@@ -1,0 +1,8 @@
+---
+bugfixes:
+  - >-
+    schedule_rrule lookup - convert a date-based end_on to UTC the same way Controller coerces a local UNTIL, so an
+    end_on that falls on an ambiguous daylight saving fall-back time resolves to its first occurrence instead of the
+    second. Nonexistent spring-forward times use the post-transition offset. A date end_on now reports an error
+    if python-dateutil cannot resolve the timezone (https://issues.redhat.com/browse/AAP-92637).
+...
