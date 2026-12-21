@@ -187,6 +187,11 @@ def test_rules_are_not_mutated():
         pytest.param([DAILY, {"frequency": "day", "interval": True}], {}, "In rule 2 interval must be a positive integer", id="interval-true"),
         pytest.param([DAILY, {"frequency": "day", "interval": None}], {}, "In rule 2 interval must be a positive integer", id="interval-none"),
         pytest.param([DAILY, {"frequency": "day", "include": "maybe"}], {}, "In rule 2 include must be a boolean", id="include-junk"),
+        pytest.param([DAILY, {"frequency": "day", "end_on": "0"}], {}, "In rule 2 end_on must be a positive integer or a date", id="end-on-zero"),
+        pytest.param([DAILY, {"frequency": "day", "byweekday": 1}], {}, "In rule 2 byweekday must be a string or a list of strings", id="byweekday-scalar"),
+        pytest.param([DAILY, {"frequency": "day", "byhour": 1.5}], {}, "In rule 2 byhour must be an integer or a list of integers", id="byhour-float"),
+        pytest.param([DAILY, {"frequency": ["day"]}], {}, "Frequency of rule 2 is invalid", id="frequency-list"),
+        pytest.param([DAILY], {"timezone": ["UTC"]}, "Timezone parameter is not valid", id="timezone-list"),
         pytest.param(
             [DAILY, {"frequency": "month", "bysetpos": [1]}],
             {},

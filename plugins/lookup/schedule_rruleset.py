@@ -226,8 +226,10 @@ class LookupModule(LookupBase):
         values = rule[field_name]
         if isinstance(values, int):
             values = [values]
-        if not isinstance(values, list):
+        elif isinstance(values, str):
             values = values.split(",")
+        else:
+            raise AnsibleError("In rule {0} {1} must be an integer or a list of integers".format(rule_number, field_name))
 
         return_values = []
         for value in values:
@@ -240,8 +242,10 @@ class LookupModule(LookupBase):
     @staticmethod
     def process_list(field_name, rule, valid_list, rule_number):
         values = rule[field_name]
-        if not isinstance(values, list):
+        if isinstance(values, str):
             values = values.split(",")
+        elif not isinstance(values, list):
+            raise AnsibleError("In rule {0} {1} must be a string or a list of strings".format(rule_number, field_name))
 
         return_values = []
         for value in values:
@@ -264,7 +268,7 @@ class LookupModule(LookupBase):
             raise AnsibleError("You must include rules to be in the ruleset via the rules parameter")
 
         timezone = kwargs.get("timezone", "America/New_York")
-        if timezone not in pytz.all_timezones:
+        if not isinstance(timezone, str) or timezone not in pytz.all_timezones:
             raise AnsibleError("Timezone parameter is not valid")
 
         if not isinstance(kwargs["rules"], list):
@@ -282,7 +286,7 @@ class LookupModule(LookupBase):
             frequency = rule.get("frequency", None)
             if not frequency:
                 raise AnsibleError("Rule {0} is missing a frequency".format(rule_number))
-            if frequency not in self.frequencies:
+            if not isinstance(frequency, str) or frequency not in self.frequencies:
                 raise AnsibleError("Frequency of rule {0} is invalid {1}".format(rule_number, frequency))
 
             interval = rule.get("interval", 1)
@@ -308,7 +312,10 @@ class LookupModule(LookupBase):
             elif "end_on" in rule:
                 end_on = str(rule["end_on"])
                 if re.match(r"^\d+$", end_on):
-                    rrule_kwargs["count"] = int(end_on)
+                    count = int(end_on)
+                    if count < 1:
+                        raise AnsibleError("In rule {0} end_on must be a positive integer or a date".format(rule_number))
+                    rrule_kwargs["count"] = count
                 else:
                     try:
                         # DTSTART carries a TZID, so RFC 5545 requires UNTIL in UTC.

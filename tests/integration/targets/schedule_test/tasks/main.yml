@@ -245,6 +245,34 @@
         that:
           - dst_preview.json.local == ['2027-11-05T01:45:00-04:00', '2027-11-06T01:45:00-04:00']
 
+    # 02:30 does not exist on 2027-03-14 in New York. Controller uses the
+    # post-transition offset, so the local UNTIL resolves to 06:30Z and excludes
+    # the 01:45 run on the transition date.
+    - name: Generate an rruleset ending at a nonexistent DST spring-forward time
+      ansible.builtin.set_fact:
+        spring_forward_rruleset: >-
+          {{ lookup('ansible.platform.schedule_rruleset', '2027-03-12 01:45:00',
+                    rules=[{'frequency': 'day', 'end_on': '2027-03-14 02:30:00'}], timezone='America/New_York') }}
+
+    - name: Preview run dates for the spring-forward rruleset
+      ansible.builtin.uri:
+        url: "{{ gateway_hostname | regex_replace('/$', '') }}/api/controller/v2/schedules/preview/"
+        method: POST
+        user: "{{ gateway_username }}"
+        password: "{{ gateway_password }}"
+        force_basic_auth: true
+        validate_certs: "{{ gateway_validate_certs | bool }}"
+        body_format: json
+        body:
+          rrule: "{{ spring_forward_rruleset }}"
+      register: spring_forward_preview
+      delegate_to: localhost
+
+    - name: Assert the spring-forward rruleset uses Controller's cutoff
+      ansible.builtin.assert:
+        that:
+          - spring_forward_preview.json.local == ['2027-03-12T01:45:00-05:00', '2027-03-13T01:45:00-05:00']
+
   always:
     - name: Delete schedule
       ansible.platform.schedule:
