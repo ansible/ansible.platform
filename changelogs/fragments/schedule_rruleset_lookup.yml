@@ -7,7 +7,8 @@ bugfixes:
     alongside a timezone-aware DTSTART, so every rule with a date end_on failed with
     "RRULE UNTIL values must be specified in UTC when DTSTART is timezone-aware".
     The conversion matches Controller's handling of a local UNTIL, so an end_on that falls on an ambiguous
-    daylight saving fall-back time resolves to its first occurrence.
+    daylight saving fall-back time resolves to its first occurrence. Nonexistent spring-forward times use the
+    post-transition offset. A date end_on now reports an error if python-dateutil cannot resolve the timezone.
   - >-
     schedule_rruleset lookup - parse include as an Ansible boolean. The awx.awx version treated any non-empty string,
     including "false", as true and silently turned exclusion rules into extra occurrences.

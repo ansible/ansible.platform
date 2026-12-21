@@ -210,12 +210,13 @@ class LookupModule(LookupBase):
             parsed = datetime.strptime(date_string, "%Y-%m-%d")
 
         if timezone:
-            # Match Controller's coercion of a local UNTIL (Schedule.coerce_naive_until):
-            # attach the zone with fold=0, so an ambiguous fall-back time resolves to
-            # its first occurrence and a nonexistent spring-forward time uses the
-            # pre-transition offset.
-            local = parsed.replace(tzinfo=dateutil_tz.gettz(timezone))
-            return local.astimezone(pytz.UTC).replace(tzinfo=None)
+            zone = dateutil_tz.gettz(timezone)
+            if zone is None:
+                raise AnsibleError("Timezone {0} is not available in python-dateutil".format(timezone))
+            # Controller 2.7 uses the first occurrence of a repeated time and the post-transition
+            # offset for a gap. Use the resolved offset, but keep the requested wall time.
+            local = parsed.replace(tzinfo=zone, fold=0)
+            return parsed - dateutil_tz.resolve_imaginary(local).utcoffset()
         return parsed
 
     @staticmethod
@@ -313,7 +314,7 @@ class LookupModule(LookupBase):
                         # DTSTART carries a TZID, so RFC 5545 requires UNTIL in UTC.
                         rrule_kwargs["until"] = LookupModule.parse_date_time(end_on, timezone)
                         until_is_utc = True
-                    except Exception as e:
+                    except (TypeError, ValueError, OverflowError) as e:
                         raise AnsibleError("In rule {0} end_on must either be an integer or in the format YYYY-MM-DD [HH:MM:SS]".format(rule_number)) from e
 
             if "bysetpos" in rule:
