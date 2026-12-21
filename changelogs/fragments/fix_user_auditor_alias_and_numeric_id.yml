@@ -1,0 +1,6 @@
+---
+bugfixes:
+  - >-
+    Fix ``role_user_assignment`` ``user`` field to always perform a username
+    lookup, even for digit-only values. Pass numeric IDs via the ``user_id``
+    field instead.
