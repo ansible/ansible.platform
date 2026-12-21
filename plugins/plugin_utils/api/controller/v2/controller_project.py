@@ -35,7 +35,6 @@ class APIControllerProject_v2(BaseTransformMixin):
     scm_delete_on_update: Optional[bool] = None
     scm_track_submodules: Optional[bool] = None
     scm_update_on_launch: Optional[bool] = None
-    galaxy_update_on_launch: Optional[bool] = None
     scm_update_cache_timeout: Optional[int] = None
     allow_override: Optional[bool] = None
     timeout: Optional[int] = None
@@ -142,7 +141,6 @@ class ControllerProjectTransformMixin_v2(BaseTransformMixin):
             "scm_delete_on_update",
             "scm_track_submodules",
             "scm_update_on_launch",
-            "galaxy_update_on_launch",
             "scm_update_cache_timeout",
             "allow_override",
             "timeout",
@@ -176,7 +174,6 @@ class ControllerProjectTransformMixin_v2(BaseTransformMixin):
             "timeout",
             "organization",
             "scm_update_on_launch",
-            "galaxy_update_on_launch",
             "scm_update_cache_timeout",
             "allow_override",
             "default_environment",
@@ -299,7 +296,6 @@ class ControllerProjectTransformMixin_v2(BaseTransformMixin):
             scm_delete_on_update=api_data.get("scm_delete_on_update"),
             scm_track_submodules=api_data.get("scm_track_submodules"),
             scm_update_on_launch=api_data.get("scm_update_on_launch"),
-            galaxy_update_on_launch=api_data.get("galaxy_update_on_launch"),
             scm_update_cache_timeout=api_data.get("scm_update_cache_timeout"),
             allow_override=api_data.get("allow_override"),
             timeout=api_data.get("timeout"),
