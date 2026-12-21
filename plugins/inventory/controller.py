@@ -21,9 +21,9 @@ description:
   - TLS certificates are verified unless O(verify_ssl) is set to V(false).
   - Credentials come from this file or the C(AAP_*)/C(GATEWAY_*) environment variables only.
     Unlike C(awx.awx.controller), C(tower_cli.cfg) files and the C(CONTROLLER_*)/C(TOWER_*) credential variables are not read.
-  - Options renamed from C(awx.awx.controller) are rejected with an error naming the replacement
-    (C(aap_token) and its C(controller_oauthtoken)/C(tower_oauthtoken) aliases become O(oauth_token), C(max_retries) becomes O(aap_max_retries),
-    C(retry_backoff_factor) becomes O(aap_retry_backoff_factor), and C(aap_request_timeout) becomes O(request_timeout)).
+  - Use O(oauth_token) instead of C(aap_token), C(controller_oauthtoken), or C(tower_oauthtoken), and O(request_timeout) instead of C(aap_request_timeout).
+    These unsupported names raise an error naming the replacement.
+  - C(max_retries) and C(retry_backoff_factor) remain supported aliases for O(aap_max_retries) and O(aap_retry_backoff_factor), respectively.
 seealso:
   - plugin: ansible.platform.platform_api
     plugin_type: lookup
@@ -103,8 +103,6 @@ LEGACY_OPTIONS = {
     "aap_token": "oauth_token",
     "controller_oauthtoken": "oauth_token",
     "tower_oauthtoken": "oauth_token",
-    "max_retries": "aap_max_retries",
-    "retry_backoff_factor": "aap_retry_backoff_factor",
     "aap_request_timeout": "request_timeout",
 }
 

@@ -1,8 +1,12 @@
 from unittest.mock import MagicMock
 
 import pytest
+import yaml
+from ansible.constants import config as ansible_config
 from ansible.errors import AnsibleOptionsError, AnsibleParserError
 from ansible.inventory.data import InventoryData
+from ansible.parsing.dataloader import DataLoader
+from ansible_collections.ansible.platform.plugins.doc_fragments.auth_lookup import ModuleDocFragment
 from ansible_collections.ansible.platform.plugins.inventory import controller as controller_inventory
 from ansible_collections.ansible.platform.plugins.inventory.controller import InventoryModule
 from ansible_collections.ansible.platform.plugins.plugin_utils.manager import process_manager
@@ -178,10 +182,26 @@ def test_token_without_username_is_enough(plugin, client, monkeypatch):
     assert client.spawn.call_args.args[1].oauth_token == "abc123"
 
 
+def test_retry_aliases_from_inventory_file_reach_gateway_config(plugin, client, tmp_path):
+    options = yaml.safe_load(controller_inventory.DOCUMENTATION)["options"]
+    options.update(yaml.safe_load(ModuleDocFragment.DOCUMENTATION)["options"])
+    plugin._load_name = "ansible.platform.controller_alias_test"
+    plugin._redirected_names = []
+    ansible_config.initialize_plugin_configuration_definitions("inventory", plugin._load_name, options)
+
+    path = tmp_path / "controller.yml"
+    path.write_text("plugin: ansible.platform.controller\ninventory_id: 42\noauth_token: test\nmax_retries: 0\nretry_backoff_factor: 3\n")
+    plugin.parse(plugin.inventory, DataLoader(), str(path))
+
+    config = client.spawn.call_args.args[1]
+    assert config.max_retries == 0
+    assert config.retry_backoff_factor == 3
+
+
 def test_legacy_option_names_are_rejected(plugin, client, monkeypatch):
     set_options(plugin, monkeypatch)
-    monkeypatch.setattr(plugin, "_read_config_data", lambda path: {"plugin": "ansible.platform.controller", "aap_token": "x", "max_retries": 3})
-    with pytest.raises(AnsibleParserError, match=r"aap_token \(use oauth_token\), max_retries \(use aap_max_retries\)"):
+    monkeypatch.setattr(plugin, "_read_config_data", lambda path: {"plugin": "ansible.platform.controller", "aap_token": "x", "aap_request_timeout": 3})
+    with pytest.raises(AnsibleParserError, match=r"aap_request_timeout \(use request_timeout\), aap_token \(use oauth_token\)"):
         plugin.parse(plugin.inventory, None, "controller.yml")
     client.spawn.assert_not_called()
 
