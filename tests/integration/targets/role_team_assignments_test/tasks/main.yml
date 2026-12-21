@@ -359,14 +359,36 @@
       ignore_errors: true
       delegate_to: localhost
 
+    # The managed role name differs in case across AAP versions
+    # ("Eda Credential Admin" vs "EDA Credential Admin"), so resolve it
+    # case-insensitively and pass the ID.
+    - name: Look up EDA credential admin role definition
+      ansible.builtin.uri:
+        url: "{{ gateway_hostname | regex_replace('/$', '') }}/api/gateway/v1/role_definitions/?name__iexact={{ 'EDA Credential Admin' | urlencode }}"
+        user: "{{ gateway_username }}"
+        password: "{{ gateway_password }}"
+        force_basic_auth: true
+        validate_certs: "{{ gateway_validate_certs | bool }}"
+        return_content: true
+      register: eda_cred_role_def
+      delegate_to: localhost
+      when: eda_cred is defined and eda_cred is not failed and eda_cred is not skipped
+
+    - name: Assert EDA credential admin role definition found
+      ansible.builtin.assert:
+        that: eda_cred_role_def.json.count == 1
+        fail_msg: "Expected one 'EDA Credential Admin' role definition, found {{ eda_cred_role_def.json.count }}"
+      when: eda_cred is defined and eda_cred is not failed and eda_cred is not skipped
+
     - name: Verify EDA credential role assignment
       ansible.builtin.include_tasks:
         file: verify_assignment.yml
+      when: eda_cred is defined and eda_cred is not failed and eda_cred is not skipped
       vars:
         res_ok: "{{ eda_cred is defined and eda_cred is not failed and eda_cred is not skipped }}"
         res_name: "{{ eda_cred_name }}"
         res_type: eda.edacredential
-        res_role_def: "EDA Credential Admin"
+        res_role_def: "{{ eda_cred_role_def.json.results[0].id }}"
         team_name: "{{ team1.name }}"
 
     # -- EDA: event_streams ----------------------------------------------------
