@@ -70,6 +70,49 @@
         that:
           - idempotent_proj is not changed
 
+    - name: Read project state before check-mode update
+      ansible.builtin.uri:
+        url: "{{ gateway_hostname | regex_replace('/$', '') }}/api/controller/v2/projects/{{ created_proj.controller_project.id }}/"
+        method: GET
+        user: "{{ gateway_username }}"
+        password: "{{ gateway_password }}"
+        force_basic_auth: true
+        validate_certs: "{{ gateway_validate_certs | bool }}"
+      register: project_before_check_mode
+      delegate_to: localhost
+
+    - name: Predict project description update without changing the server
+      ansible.platform.controller_project:
+        name: "{{ name_prefix }}-Test"
+        description: "Check-mode description"
+        organization: "Default"
+        state: present
+      check_mode: true
+      register: planned_update
+
+    - name: Assert check-mode update predicts a change
+      ansible.builtin.assert:
+        that:
+          - planned_update is changed
+
+    - name: Read project state after check-mode update
+      ansible.builtin.uri:
+        url: "{{ gateway_hostname | regex_replace('/$', '') }}/api/controller/v2/projects/{{ created_proj.controller_project.id }}/"
+        method: GET
+        user: "{{ gateway_username }}"
+        password: "{{ gateway_password }}"
+        force_basic_auth: true
+        validate_certs: "{{ gateway_validate_certs | bool }}"
+      register: project_after_check_mode
+      delegate_to: localhost
+
+    - name: Assert check-mode update did not change the project
+      ansible.builtin.assert:
+        that:
+          - project_after_check_mode.json.description == project_before_check_mode.json.description
+          - project_after_check_mode.json.scm_type == project_before_check_mode.json.scm_type
+          - project_after_check_mode.json.scm_url == project_before_check_mode.json.scm_url
+
     - name: Update project description
       ansible.platform.controller_project:
         name: "{{ name_prefix }}-Test"
