@@ -389,17 +389,11 @@ class TestEdaCredentialInputSourceTransform(unittest.TestCase):
                 f"Operation '{op_name}' path '{op.path}' does not use EDA endpoint",
             )
 
-    def test_update_operation_limited_fields(self):
-        """Update operation only allows description and metadata changes."""
+    def test_update_resends_identity_with_mutable_fields(self):
         ops = EdaCredentialInputSourceTransformMixin_v1.get_endpoint_operations()
-        update_fields = ops["update"].fields
-
-        self.assertIn("description", update_fields)
-        self.assertIn("metadata", update_fields)
-        # Identity fields should NOT be updatable
-        self.assertNotIn("input_field_name", update_fields)
-        self.assertNotIn("target_credential", update_fields)
-        self.assertNotIn("source_credential", update_fields)
+        self.assertEqual(
+            set(ops["update"].fields), {"description", "metadata", "input_field_name", "target_credential", "source_credential", "organization_id"}
+        )
 
 
 class TestEdaCredentialInputSourceActionPlugin(unittest.TestCase):

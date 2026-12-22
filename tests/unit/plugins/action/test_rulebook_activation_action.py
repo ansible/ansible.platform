@@ -570,6 +570,29 @@ class TestRulebookActivationAction(unittest.TestCase):
         for field, value in explicit_values.items():
             self.assertEqual(update_call.kwargs["ansible_data"][field], value)
 
+    def test_update_resolves_reference_changes_and_skips_matching_ids(self):
+        desired = {
+            "name": "activation",
+            "state": "present",
+            "project_name": "proj",
+            "rulebook_name": "books.yml",
+            "decision_environment_name": "de",
+            "organization_name": "org",
+        }
+        ids = {"projects": 3, "rulebooks": 4, "decision-environments": 5, "organizations": 6}
+        current = {"id": 42, "name": "activation", "is_enabled": True, "rulebook_id": 4, "decision_environment_id": 5, "organization_id": 6}
+        for changed_field in (None, "rulebook_id", "decision_environment_id", "organization_id"):
+            with self.subTest(changed_field=changed_field):
+                existing = {**current, changed_field: 999} if changed_field else current
+                manager = self._make_manager(find_result=existing)
+                manager.lookup_resource_id.side_effect = lambda endpoint, *args, **kwargs: ids[endpoint]
+                result = self._run_action(self._make_action(), manager, desired)
+                self.assertFalse(result["failed"])
+                self.assertEqual(result["changed"], bool(changed_field))
+                manager.lookup_resource_id.assert_any_call(
+                    "rulebooks", "name", "books.yml", service="eda", extra_query_params={"project_id": 3}, require_unique=True
+                )
+
     def test_update_preserves_awx_token_and_event_stream_changes(self):
         """Pass supported token and event-stream changes through to the transform."""
         action = self._make_action()

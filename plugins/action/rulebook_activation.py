@@ -58,7 +58,7 @@ class ActionModule(BaseResourceActionPlugin):
     }
 
     def _prepare_action(self, tmp: object = None, task_vars: Optional[dict] = None) -> dict:
-        """Normalize the legacy enabled parameter to the platform state model."""
+        """Map the enabled option to the corresponding activation state."""
         prepared = super()._prepare_action(tmp, task_vars)
         params = prepared["validated_params"]
         enabled = params.pop("enabled", None)
@@ -324,9 +324,8 @@ class ActionModule(BaseResourceActionPlugin):
         This method translates the Ansible-level 'state' into the API's
         'is_enabled' field, decides create vs. update, and skips an update
         when the transformed API fields already match the existing activation.
-        Creation-only references are omitted on update. AWX tokens and event
-        streams remain supported update fields; event-stream mappings are
-        resolved against the activation's current rulebook.
+        Resolve supplied references on update as well as create. Event-stream
+        mappings use the requested rulebook, or the current one if omitted.
 
         Args:
             manager: The platform manager client.
@@ -352,14 +351,6 @@ class ActionModule(BaseResourceActionPlugin):
         if existing:
             ansible_data["id"] = existing["id"]
             operation = "update"
-            for create_only_field in (
-                "project_name",
-                "rulebook_name",
-                "decision_environment_name",
-                "organization_name",
-            ):
-                ansible_data.pop(create_only_field, None)
-
             # These defaults are needed when creating an activation, but
             # applying them to every PATCH would overwrite values the caller
             # did not ask to change.
@@ -367,7 +358,7 @@ class ActionModule(BaseResourceActionPlugin):
                 if defaulted_field not in self._task.args:
                     ansible_data.pop(defaulted_field, None)
 
-            if params.get("event_streams") is not None:
+            if params.get("event_streams") and not ansible_data.get("rulebook_name"):
                 # event_streams are converted to source_mappings by the
                 # transform, which needs a rulebook ID even when the caller
                 # only changes the stream mapping.

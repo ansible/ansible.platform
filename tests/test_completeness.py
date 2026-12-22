@@ -10,6 +10,11 @@ import requests
 import urllib3
 import yaml
 
+base_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), os.pardir))
+sys.path.insert(0, base_dir)  # Tekton invokes this script with python -I.
+from plugins.plugin_utils.platform.registry import APIVersionRegistry  # noqa: E402
+from tools.eda_completeness import check_eda_module  # noqa: E402
+
 urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
 
 # Analysis variables
@@ -45,18 +50,9 @@ no_endpoint_for_module = [
     "project_update",
     "ad_hoc_command_wait",
     "job_cancel",
-    "eda_controller_token",
     "job_launch",
     "license",
     "workflow_launch",
-    "decision_environment",
-    "eda_credential",
-    "rulebook_activation",
-    "rulebook_activation_copy",
-    "eda_project",
-    "eda_credential_input_source",
-    "eda_credential_type",
-    "event_stream",
     "export",
     "import",
 ]
@@ -138,8 +134,6 @@ needs_param_development = {
 }
 # -----------------------------------------------------------------------------------------------------------
 
-base_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), os.pardir))
-sys.path.append(base_dir)
 return_value = 0
 read_only_endpoint = []
 
@@ -147,20 +141,17 @@ read_only_endpoint = []
 failed_modules = []
 
 
+meta_filename = "meta/runtime.yml"
+with open(os.path.join(base_dir, meta_filename)) as f:
+    action_groups = yaml.safe_load(f).get("action_groups", {})
+
+
 def test_meta_runtime():
-    meta_filename = "meta/runtime.yml"
-
     print("\n=======================\nmeta/runtime.yml check:\n-----------------------")
-
-    with open("{0}/{1}".format(base_dir, meta_filename), "r") as f:
-        meta_data_string = f.read()
-
-    meta_data = yaml.load(meta_data_string, Loader=yaml.Loader)
 
     # Group entries may include Ansible metadata such as extend_group. Only
     # strings are module names, and inherited modules are declared in their
     # source groups.
-    action_groups = meta_data.get("action_groups", {})
     all_action_groups = {name: {entry for entry in entries if isinstance(entry, str)} for name, entries in action_groups.items()}
     all_grouped_modules = set()
     for group_modules in all_action_groups.values():
@@ -329,16 +320,47 @@ endpoint_response = request_session.get(f"{container_startup_info['gateway_host'
 
 json_response = endpoint_response.json()
 
-# Fetch controller API endpoints for fallback matching after the gateway loop.
+
+def probe_service(service, path):
+    try:
+        response = request_session.get(f"{container_startup_info['gateway_host']}{path}", verify=False, timeout=10)
+        if response.status_code == 200:
+            return response
+        reason = f"HTTP {response.status_code}"
+    except (requests.ConnectionError, requests.Timeout) as exc:
+        reason = str(exc)
+    print(f"{service} API unavailable at {path}: {reason}; skipping {service} module validation")
+    return None
+
+
 _controller_endpoints = {}
-try:
-    controller_response = request_session.get(f"{container_startup_info['gateway_host']}/api/controller/v2/", verify=False, timeout=10)
-    if controller_response.status_code == 200:
+controller_response = probe_service("Controller", "/api/controller/v2/")
+if controller_response is not None:
+    try:
         _controller_endpoints = controller_response.json()
-    else:
-        print(f"Controller API returned HTTP {controller_response.status_code}, skipping controller module validation")
-except (requests.ConnectionError, requests.Timeout):
-    print("Controller API not available, skipping controller module validation")
+    except ValueError as exc:
+        sys.exit(f"Cannot read Controller API endpoints: {exc}")
+    if not isinstance(_controller_endpoints, dict) or not _controller_endpoints:
+        sys.exit("Cannot read Controller API endpoints: expected a non-empty JSON object at /api/controller/v2/")
+
+eda_available = probe_service("EDA", "/api/eda/v1/status/") is not None
+if eda_available:
+    # A missing service is optional; a missing schema on a reachable service is not.
+    try:
+        response = request_session.get(f"{container_startup_info['gateway_host']}/api/eda/v1/openapi.json", verify=False, timeout=10)
+        response.raise_for_status()
+        eda_spec = response.json()
+    except (requests.RequestException, ValueError) as exc:
+        sys.exit(f"Cannot read EDA OpenAPI schema: {exc}")
+    if not isinstance(eda_spec, dict) or not isinstance(eda_spec.get("paths"), dict) or not eda_spec["paths"]:
+        sys.exit("EDA OpenAPI schema has no paths to validate")
+
+# EDA names and detail actions do not follow Gateway/Controller's pluralization
+# rules. Check these modules separately against their own declared operations.
+registry = APIVersionRegistry(api_base_path=os.path.join(base_dir, "plugins/plugin_utils/api"))
+eda_names = set(registry.get_modules_for_version("1", service="eda"))
+eda_names.update(name for name in action_groups.get("eda", []) if isinstance(name, str))
+eda_modules = {name: option_comparison.pop(name, None) for name in sorted(eda_names)}
 
 # Extra endpoints are currently Controller endpoints that are not advertised by
 # either API root. Do not probe them when running against a Gateway-only
@@ -557,6 +579,22 @@ for module in sorted(option_comparison):
         )
 
     table_separator_line("-")
+
+if eda_available:
+    print("\nEDA endpoint and request schema checks:")
+    for module_name, module_data in eda_modules.items():
+        if module_data is None:
+            errors = ["missing collection module"]
+        else:
+            try:
+                errors = check_eda_module(module_name, module_data["module_options"], eda_spec)
+            except (ImportError, AttributeError, KeyError, TypeError, ValueError) as exc:
+                errors = [f"cannot validate EDA operations: {exc}"]
+        if errors:
+            for error in errors:
+                print(cause_error(module_name, f"Failed, {module_name}: {error}"))
+        else:
+            print(f"OK, {module_name}")
 
 test_meta_runtime()
 
