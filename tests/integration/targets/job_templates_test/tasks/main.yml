@@ -48,6 +48,47 @@
         that:
           - idempotent_job_template is not changed
 
+    - name: Read job template state before check-mode update
+      ansible.builtin.uri:
+        url: "{{ gateway_hostname | regex_replace('/$', '') }}/api/controller/v2/job_templates/{{ created_job_template.job_template.id }}/"
+        method: GET
+        user: "{{ gateway_username }}"
+        password: "{{ gateway_password }}"
+        force_basic_auth: true
+        validate_certs: "{{ gateway_validate_certs | bool }}"
+      register: job_template_before_check_mode
+      delegate_to: localhost
+
+    - name: Predict job template description update without changing the server
+      ansible.platform.job_template:
+        name: "{{ name_prefix }}-Test-JobTemplate"
+        description: Check-mode description
+        state: present
+      check_mode: true
+      register: planned_job_template_update
+
+    - name: Assert check-mode update predicts a change
+      ansible.builtin.assert:
+        that:
+          - planned_job_template_update is changed
+
+    - name: Read job template state after check-mode update
+      ansible.builtin.uri:
+        url: "{{ gateway_hostname | regex_replace('/$', '') }}/api/controller/v2/job_templates/{{ created_job_template.job_template.id }}/"
+        method: GET
+        user: "{{ gateway_username }}"
+        password: "{{ gateway_password }}"
+        force_basic_auth: true
+        validate_certs: "{{ gateway_validate_certs | bool }}"
+      register: job_template_after_check_mode
+      delegate_to: localhost
+
+    - name: Assert check-mode update did not change the job template
+      ansible.builtin.assert:
+        that:
+          - job_template_after_check_mode.json.description == job_template_before_check_mode.json.description
+          - job_template_after_check_mode.json.name == job_template_before_check_mode.json.name
+
     - name: Update description
       ansible.platform.job_template:
         name: "{{ name_prefix }}-Test-JobTemplate"
