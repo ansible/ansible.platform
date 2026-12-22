@@ -47,6 +47,48 @@
         that:
           - idempotent_inv is not changed
 
+    - name: Read inventory state before check-mode update
+      ansible.builtin.uri:
+        url: "{{ gateway_hostname | regex_replace('/$', '') }}/api/controller/v2/inventories/{{ created_inv.inventory.id }}/"
+        method: GET
+        user: "{{ gateway_username }}"
+        password: "{{ gateway_password }}"
+        force_basic_auth: true
+        validate_certs: "{{ gateway_validate_certs | bool }}"
+      register: inventory_before_check_mode
+      delegate_to: localhost
+
+    - name: Predict inventory description update without changing the server
+      ansible.platform.inventory:
+        name: "{{ name_prefix }}-Test"
+        description: "Check-mode description"
+        organization: "Default"
+        state: present
+      check_mode: true
+      register: planned_inventory_update
+
+    - name: Assert check-mode update predicts a change
+      ansible.builtin.assert:
+        that:
+          - planned_inventory_update is changed
+
+    - name: Read inventory state after check-mode update
+      ansible.builtin.uri:
+        url: "{{ gateway_hostname | regex_replace('/$', '') }}/api/controller/v2/inventories/{{ created_inv.inventory.id }}/"
+        method: GET
+        user: "{{ gateway_username }}"
+        password: "{{ gateway_password }}"
+        force_basic_auth: true
+        validate_certs: "{{ gateway_validate_certs | bool }}"
+      register: inventory_after_check_mode
+      delegate_to: localhost
+
+    - name: Assert check-mode update did not change the inventory
+      ansible.builtin.assert:
+        that:
+          - inventory_after_check_mode.json.description == inventory_before_check_mode.json.description
+          - inventory_after_check_mode.json.name == inventory_before_check_mode.json.name
+
     - name: Update inventory description
       ansible.platform.inventory:
         name: "{{ name_prefix }}-Test"
