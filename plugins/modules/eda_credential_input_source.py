@@ -31,6 +31,7 @@ options:
   description:
     description:
       - The description to use for the credential input source.
+      - Some EDA versions accept this field but omit it from reads. On those versions, supplying a description can report changed on repeated runs.
     type: str
 
   input_field_name:

@@ -362,6 +362,9 @@ class RulebookActivationTransformMixin_v1(BaseTransformMixin):
                     "name",
                     "description",
                     "is_enabled",
+                    "rulebook_id",
+                    "decision_environment_id",
+                    "organization_id",
                     "awx_token_id",
                     "extra_var",
                     "restart_policy",
@@ -464,7 +467,6 @@ class RulebookActivationTransformMixin_v1(BaseTransformMixin):
             "id": api_data.get("id"),
             "is_enabled": api_data.get("is_enabled"),
             "extra_var": api_data.get("extra_var"),
-            "rulebook_id": api_data.get("rulebook_id"),
             "awx_token_id": api_data.get("awx_token_id"),
             "source_mappings": api_data.get("source_mappings"),
             "restart_policy": api_data.get("restart_policy"),
@@ -478,4 +480,10 @@ class RulebookActivationTransformMixin_v1(BaseTransformMixin):
             "extra_vars": api_data.get("extra_var"),
             "eda_credentials": eda_creds,
         }
+        # List responses carry IDs; detail responses embed the related objects.
+        for field in ("rulebook", "decision_environment", "organization"):
+            ref_id = api_data.get(f"{field}_id")
+            if ref_id is None and isinstance(api_data.get(field), dict):
+                ref_id = api_data[field].get("id")
+            ansible_data[f"{field}_id"] = ref_id
         return AnsibleRulebookActivation(**ansible_data)

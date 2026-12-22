@@ -1,0 +1,9 @@
+---
+minor_changes:
+  - Developer testing - the completeness check validates EDA module endpoints and writable request fields against the live OpenAPI schema when EDA is available.
+bugfixes:
+  - API version discovery - fix a TypeError when the optional Python ``packaging`` library is not installed.
+  - rulebook_activation - apply project-scoped rulebook, decision environment and organization references on updates;
+    return the decision environment and organization IDs for idempotency checks.
+  - eda_credential_input_source - include the matched credential IDs, input field and supplied organization when patching description or metadata.
+...

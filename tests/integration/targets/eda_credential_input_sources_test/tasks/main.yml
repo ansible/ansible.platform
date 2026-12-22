@@ -117,9 +117,26 @@
       ansible.builtin.assert:
         that:
           - update_result is changed
-          - update_result.eda_credential_input_source.id is defined
+          - update_result.eda_credential_input_source.id == create_result.eda_credential_input_source.id
           - update_result.eda_credential_input_source.metadata.secret_path == "secret/updated"
           - update_result.eda_credential_input_source.metadata.secret_key == "new_password"
+
+    - name: Reapply only the updated metadata to the same input source
+      ansible.platform.eda_credential_input_source:
+        input_field_name: password
+        target_credential: "{{ target_cred_name }}"
+        source_credential: "{{ source_cred_name }}"
+        organization_name: Default
+        metadata:
+          secret_path: "secret/updated"
+          secret_key: "new_password"
+      register: repeat_metadata
+
+    - name: Assert updated metadata is idempotent
+      ansible.builtin.assert:
+        that:
+          - repeat_metadata is not changed
+          - repeat_metadata.eda_credential_input_source.id == create_result.eda_credential_input_source.id
 
     # <Exists — check presence> -------------------
     - name: Check credential input source exists

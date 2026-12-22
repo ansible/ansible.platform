@@ -17,6 +17,7 @@ class TestRulebookActivationTransform(unittest.TestCase):
     def test_update_operation_includes_mutable_api_fields(self):
         fields = RulebookActivationTransformMixin_v1.get_endpoint_operations()["update"].fields
 
+        self.assertTrue({"decision_environment_id", "organization_id", "rulebook_id"}.issubset(fields))
         self.assertIn("extra_var", fields)
         self.assertIn("awx_token_id", fields)
         self.assertIn("source_mappings", fields)
@@ -100,6 +101,8 @@ class TestRulebookActivationTransform(unittest.TestCase):
                 "id": 42,
                 "name": "activation",
                 "rulebook_id": 7,
+                "organization_id": 4,
+                "decision_environment": {"id": 9},
                 "awx_token_id": 13,
                 "source_mappings": "- event_stream_id: 41",
                 "extra_var": "answer: 42",
@@ -108,6 +111,8 @@ class TestRulebookActivationTransform(unittest.TestCase):
         )
 
         self.assertEqual(activation.rulebook_id, 7)
+        self.assertEqual(activation.organization_id, 4)
+        self.assertEqual(activation.decision_environment_id, 9)
         self.assertEqual(activation.extra_var, "answer: 42")
         self.assertEqual(activation.extra_vars, "answer: 42")
         self.assertEqual(activation.awx_token_id, 13)

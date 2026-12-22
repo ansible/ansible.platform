@@ -175,8 +175,21 @@ UPDATE_CHANGE_CONTRACTS = {
         {"input_field_name": "updated_password", "target_credential": 1, "source_credential": 2},
     ),
     "decision_environment": ({"new_name": "Updated Contract Resource"}, {"name": "Updated Contract Resource"}),
-    "eda_credential": ({"new_name": "Updated Contract Resource"}, {"name": "Updated Contract Resource"}),
-    "eda_credential_input_source": ({"description": "Updated description"}, {"description": "Updated description"}),
+    "eda_credential": (
+        {"new_name": "Updated Contract Resource", "credential_type": "11", "organization": "7"},
+        {"name": "Updated Contract Resource", "credential_type_id": 11, "organization_id": 7},
+    ),
+    "eda_credential_input_source": (
+        {"description": "Updated description", "metadata": {"secret_key": "new_password"}, "organization_name": "7"},
+        {
+            "description": "Updated description",
+            "metadata": {"secret_key": "new_password"},
+            "input_field_name": "password",
+            "target_credential": 1,
+            "source_credential": 2,
+            "organization_id": 7,
+        },
+    ),
     "eda_credential_type": ({"new_name": "Updated Contract Resource"}, {"name": "Updated Contract Resource"}),
     "eda_project": ({"new_name": "Updated Contract Resource"}, {"name": "Updated Contract Resource"}),
     "event_stream": (
@@ -359,6 +372,10 @@ def _update_responder(client_mode: str, current: dict, patch_response: dict | No
             return _response({"id": 1, "name": "1"}, direct=client_mode == "direct")
         if ("/organizations/" in path or "/eda-credentials/" in path) and ("id=1" in path or params.get("id") == 1):
             return _response({"count": 1, "results": [{"id": 1, "name": "1"}]}, direct=client_mode == "direct")
+        # This composite resource follows its list lookup with a GET for the
+        # full record before comparing the fields that would be PATCHed.
+        if path == f"/api/eda/v1/credential-input-sources/{current['id']}/":
+            return _response(current, direct=client_mode == "direct")
         if client_mode == "direct":
             return _response({"count": 1, "results": [current]}, direct=True)
         return _response(current, direct=False)

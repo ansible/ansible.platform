@@ -172,7 +172,7 @@ options:
 
   enabled:
     description:
-      - Legacy compatibility option. Maps true to C(state=enabled) and false to C(state=disabled).
+      - Maps true to C(state=enabled) and false to C(state=disabled).
     type: bool
 
   state:
@@ -286,5 +286,11 @@ rulebook_activation:
     name:
       description: Name of the activation.
       type: str
+    decision_environment_id:
+      description: Numeric ID of the activation's decision environment, when returned by EDA.
+      type: int
+    organization_id:
+      description: Numeric ID of the activation's organization, when returned by EDA.
+      type: int
 ...
 """

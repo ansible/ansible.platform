@@ -160,18 +160,21 @@ class EdaCredentialInputSourceTransformMixin_v1(BaseTransformMixin):
         Returns:
             Dict mapping operation names to EndpointOperation instances.
         """
+        # Only description and metadata trigger updates. A PATCH also includes
+        # the matched credential IDs, input field name and supplied organization.
+        fields = ["description", "input_field_name", "metadata", "target_credential", "source_credential", "organization_id"]
         return {
             "create": EndpointOperation(
                 path="/api/eda/v1/credential-input-sources/",
                 method="POST",
-                fields=["description", "input_field_name", "metadata", "target_credential", "source_credential", "organization_id"],
+                fields=fields,
                 required_for="create",
                 order=1,
             ),
             "update": EndpointOperation(
                 path="/api/eda/v1/credential-input-sources/{id}/",
                 method="PATCH",
-                fields=["description", "metadata"],
+                fields=fields,
                 path_params=["id"],
                 required_for="update",
                 order=1,

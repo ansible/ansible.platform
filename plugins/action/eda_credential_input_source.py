@@ -19,8 +19,8 @@ class ActionModule(BaseResourceActionPlugin):
     _LEGACY_REFERENCE_FIELDS = {"organization": "organization_name"}
     _NO_LOG_FIELDS = BaseResourceActionPlugin._NO_LOG_FIELDS | frozenset({"metadata"})
     _PRESERVE_OUTPUT_FIELDS = frozenset({"target_credential", "source_credential"})
-    # The organization is used to scope creation and lookup, but the API does
-    # not return organization_name and the field is not mutable after creation.
+    # Organization scopes creation and lookup. The API does not return
+    # organization_name, so exclude it when deciding whether to PATCH.
     _READ_ONLY_FIELDS = BaseResourceActionPlugin._READ_ONLY_FIELDS | frozenset({"organization_name"})
 
     def _should_update(self, desired_data: dict, current_data: dict) -> bool:

@@ -10,10 +10,12 @@
     activation_copy_name: "Collection-Test-Activation-Copy-{{ test_id }}"
     eda_project_name: "Collection-Test-EDA-Project-{{ test_id }}"
     eda_de_name: "Collection-Test-EDA-DE-{{ test_id }}"
+    alternate_org_name: "Collection-Test-Activation-Org-{{ test_id }}"
+    alternate_rulebook_name: demo_webhook_rulebook.yml
 
 - name: Run Tests
   module_defaults:
-    group/ansible.platform.eda:
+    group/ansible.platform.aap:
       gateway_hostname: "{{ gateway_hostname }}"
       gateway_username: "{{ gateway_username }}"
       gateway_password: "{{ gateway_password }}"
@@ -169,11 +171,103 @@
       until: not activation_status.json.is_enabled and activation_status.json.status == "stopped"
       delegate_to: localhost
 
+    - name: Create a disposable organization for the stopped activation
+      ansible.platform.organization:
+        name: "{{ alternate_org_name }}"
+      register: alternate_org
+
+    - name: Wait for the organization in EDA's own ID namespace
+      ansible.builtin.uri:
+        url: "{{ gateway_hostname }}/api/eda/v1/organizations/?name={{ alternate_org_name | urlencode }}"
+        url_username: "{{ gateway_username }}"
+        url_password: "{{ gateway_password }}"
+        validate_certs: "{{ gateway_validate_certs | bool }}"
+        force_basic_auth: true
+      delegate_to: localhost
+      register: eda_org_lookup
+      until: eda_org_lookup is succeeded and eda_org_lookup.json.count == 1 and eda_org_lookup.json.results[0].name == alternate_org_name
+      retries: 30
+      delay: 2
+
+    - name: Change only the organization, then repeat
+      ansible.platform.rulebook_activation:
+        name: "{{ activation_name }}"
+        organization: "{{ alternate_org_name }}"
+        state: disabled
+      loop: [1, 2]
+      register: org_updates
+
+    - name: Read the stopped activation directly from EDA
+      ansible.builtin.uri:
+        url: "{{ gateway_hostname }}/api/eda/v1/activations/{{ create_result.rulebook_activation.id }}/"
+        url_username: "{{ gateway_username }}"
+        url_password: "{{ gateway_password }}"
+        validate_certs: "{{ gateway_validate_certs | bool }}"
+        force_basic_auth: true
+      delegate_to: localhost
+      register: moved_activation
+
+    - name: Assert only the organization changed and the repeat was a no-op
+      ansible.builtin.assert:
+        that:
+          - org_updates.results[0] is changed
+          - org_updates.results[1] is not changed
+          - moved_activation.json.organization.id == eda_org_lookup.json.results[0].id
+          - moved_activation.json.rulebook.id == create_result.rulebook_activation.rulebook_id
+          - moved_activation.json.decision_environment.id == eda_de.json.id
+          - not moved_activation.json.is_enabled
+
+    - name: Look up the requested rulebook in the test project
+      ansible.builtin.uri:
+        url: "{{ gateway_hostname }}/api/eda/v1/rulebooks/?project_id={{ eda_project.json.id }}&name={{ alternate_rulebook_name | urlencode }}"
+        url_username: "{{ gateway_username }}"
+        url_password: "{{ gateway_password }}"
+        validate_certs: "{{ gateway_validate_certs | bool }}"
+        force_basic_auth: true
+      delegate_to: localhost
+      register: rulebook_lookup
+
+    - name: Assert the expected rulebook is uniquely identified
+      ansible.builtin.assert:
+        that:
+          - rulebook_lookup.json.count == 1
+          - rulebook_lookup.json.results[0].project_id == eda_project.json.id
+          - rulebook_lookup.json.results[0].name == alternate_rulebook_name
+
+    - name: Create a second test decision environment for reference updates
+      ansible.platform.decision_environment:
+        name: "{{ eda_de_name }}-updated"
+        image_url: "quay.io/ansible/ansible-rulebook:main"
+        organization: Default
+      register: alternate_de
+
+    - name: Change the stopped activation's decision environment and rulebook, then repeat
+      ansible.platform.rulebook_activation:
+        name: "{{ activation_name }}"
+        project: "{{ eda_project_name }}"
+        rulebook: "{{ alternate_rulebook_name }}"
+        decision_environment: "{{ eda_de_name }}-updated"
+        organization: Default
+        state: disabled
+      loop: [1, 2]
+      register: reference_updates
+
+    - name: Assert reference PATCH persisted and the second run was a no-op
+      ansible.builtin.assert:
+        that:
+          - reference_updates.results[0] is changed
+          - reference_updates.results[1] is not changed
+          - reference_updates.results[1].rulebook_activation.decision_environment_id == alternate_de.decision_environment.id
+          - reference_updates.results[1].rulebook_activation.rulebook_id == rulebook_lookup.json.results[0].id
+          - reference_updates.results[1].rulebook_activation.organization_id == default_organization_id | int
+
     # EDA only allows activation updates after it has stopped.
-    - name: Update activation description
+    - name: Restore the original rulebook and update the activation description
       ansible.platform.rulebook_activation:
         name: "{{ activation_name }}"
         description: "Integration test activation (updated)"
+        project: "{{ eda_project_name }}"
+        rulebook: hello_events.yml
         state: present
       register: update_result
 
@@ -321,6 +415,12 @@
         state: absent
       failed_when: false
 
+    - name: Cleanup — delete alternate decision environment
+      ansible.platform.decision_environment:
+        name: "{{ eda_de_name }}-updated"
+        state: absent
+      when: alternate_de is defined
+
     - name: Cleanup — delete decision environment
       ansible.builtin.uri:
         url: "{{ gateway_hostname }}/api/eda/v1/decision-environments/{{ eda_de.json.id }}/"
@@ -346,4 +446,10 @@
       failed_when: false
       delegate_to: localhost
       when: eda_project is defined and eda_project.json is defined
+
+    - name: Cleanup — delete the disposable activation organization
+      ansible.platform.organization:
+        name: "{{ alternate_org.id }}"
+        state: absent
+      when: alternate_org is defined and alternate_org is changed and alternate_org.id is defined
 ...

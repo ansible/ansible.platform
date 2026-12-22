@@ -912,7 +912,12 @@ Defined in `.tekton/run-collection-integration-tests-pull-request.yaml`, the pip
 5. Runs **sanity checks** in parallel:
    - **Integration coverage** (`test_integration_check.py`): verifies every module has a test target
    - **Completeness** (`test_completeness.py`): verifies module parameters match the API schema
-     (auto-detects Controller API when available and validates controller modules)
+     for each reachable service. For EDA, it reads `/api/eda/v1/openapi.json`, checks
+     each declared method and path (including detail actions like activation copy), and compares writable
+     request fields with the declared payload fields and documented module options. It never calls a write operation.
+     Missing Controller and EDA services are skipped independently. Reachable services still get checked.
+     EDA schema exceptions in `tools/eda_completeness.py` apply to a single module, method, path and direction
+     (API-only or module-only field); they do not exempt whole modules or hide new schema mismatches.
 6. Reports results as a PR comment with per-mode breakdown and failed test names
 7. Cleans up infrastructure
 

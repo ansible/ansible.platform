@@ -38,5 +38,7 @@ class AnsibleRulebookActivation:
     is_enabled: Optional[bool] = None
     extra_var: Optional[str] = None
     rulebook_id: Optional[int] = None
+    decision_environment_id: Optional[int] = None
+    organization_id: Optional[int] = None
     awx_token_id: Optional[int] = None
     source_mappings: Optional[str] = None
