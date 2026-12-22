@@ -745,12 +745,30 @@ class BaseAPIClient(ABC):
         service: str,
         post_association: Callable[[str, int], None],
     ) -> None:
-        """Re-apply the pre-mutation ordered association list after a failed rewrite."""
+        """Re-apply the pre-mutation ordered association list after a failed rewrite.
+
+        Attempts every restore operation even if one fails, then raises a single
+        error listing unrestored association IDs. Final order is not guaranteed
+        when any re-add fails.
+        """
         current = self.search_api(assoc_path, return_all=True, max_objects=100000, service=service)
         current_ids = [item["id"] for item in current.get("results", [])]
         restore_ops = association_helpers.restore_ordered_association_operations(current_ids, original_ids)
+        failures = []
         for operation, rid in restore_ops:
-            post_association(operation, rid)
+            try:
+                post_association(operation, rid)
+            except Exception as exc:
+                failures.append((operation, rid, exc))
+        if not failures:
+            return
+        unrestored_ids = [rid for operation, rid, _exc in failures if operation == "associate"]
+        error_details = "; ".join("%s %s: %s" % (operation, rid, exc) for operation, rid, exc in failures)
+        raise RuntimeError(
+            "Failed to fully restore original %s associations; order is not guaranteed. "
+            "Unrestored association IDs: %s. Errors: %s"
+            % (association_field, unrestored_ids, error_details)
+        )
 
     def _format_association_restore_error(self, apply_message: str, association_field: str, restore_error: BaseException) -> str:
         return "%s; additionally failed to restore original %s order: %s" % (apply_message, association_field, restore_error)

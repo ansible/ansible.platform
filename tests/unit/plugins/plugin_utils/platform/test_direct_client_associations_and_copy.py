@@ -303,6 +303,44 @@ class TestManageAssociations(unittest.TestCase):
             ],
         )
 
+    def test_ordered_restore_attempts_all_readds_then_reports_unrestored_ids(self):
+        """A failed restore re-add must not skip later original IDs."""
+        self.client.search_api.side_effect = [
+            {"results": [{"id": 1}, {"id": 2}]},
+            {"id": 2},
+            {"id": 1},
+            {"id": 3},
+            {"results": [{"id": 2}, {"id": 1}]},
+        ]
+        associate_one_calls = []
+
+        def _post(method, url, operation=None, resource=None, json=None, **kwargs):
+            if json == {"id": 3, "associate": True}:
+                raise APIError("rejected", operation="associate", resource="instance_groups", status_code=400)
+            if json == {"id": 1, "associate": True}:
+                associate_one_calls.append(True)
+                if len(associate_one_calls) >= 2:
+                    raise OSError("restore associate 1 failed")
+            return _http_resp()
+
+        with unittest.mock.patch.object(self.client, "_make_request", side_effect=_post) as mock_request:
+            with self.assertRaisesRegex(APIError, r"Unrestored association IDs: \[1\]"):
+                self.client.manage_associations(
+                    "/api/controller/v2/organizations",
+                    7,
+                    "instance_groups",
+                    [2, 1, 3],
+                    "instance_groups",
+                    "name",
+                    service="controller",
+                )
+
+        payloads = [call.kwargs["json"] for call in mock_request.call_args_list]
+        self.assertIn({"id": 2, "associate": True}, payloads)
+        # Rewrite associates 2 then 1, then fails on 3; restore clears and retries 1 (fails) then 2.
+        self.assertEqual(payloads[-1], {"id": 2, "associate": True})
+        self.assertGreaterEqual(associate_one_calls.__len__(), 2)
+
     def test_ordered_transport_failure_after_write_restores_original_order(self):
         """Transport errors after a committed write must still trigger restore."""
         self.client.search_api.side_effect = [

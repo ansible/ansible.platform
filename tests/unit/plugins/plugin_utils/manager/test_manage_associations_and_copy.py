@@ -361,6 +361,48 @@ class TestManageAssociations(unittest.TestCase):
             ],
         )
 
+    def test_ordered_restore_attempts_all_readds_then_reports_unrestored_ids(self):
+        """A failed restore re-add must not skip later original IDs."""
+        self.svc.search_api.side_effect = [
+            {"results": [{"id": 1}, {"id": 2}]},
+            {"id": 2},
+            {"id": 1},
+            {"id": 3},
+            {"results": [{"id": 2}, {"id": 1}]},
+        ]
+        associate_one_calls = []
+
+        def _post(url, json=None, timeout=None, verify=None):
+            resp = _resp()
+            if json == {"id": 3, "associate": True}:
+                import requests
+
+                http_error = requests.exceptions.HTTPError(response=resp)
+                resp.raise_for_status.side_effect = http_error
+                return resp
+            if json == {"id": 1, "associate": True}:
+                associate_one_calls.append(True)
+                if len(associate_one_calls) >= 2:
+                    raise OSError("restore associate 1 failed")
+            return resp
+
+        self.svc.session.post.side_effect = _post
+
+        with self.assertRaisesRegex(ValueError, r"Unrestored association IDs: \[1\]"):
+            self.svc.manage_associations(
+                "/api/controller/v2/organizations",
+                7,
+                "instance_groups",
+                [2, 1, 3],
+                "instance_groups",
+                "name",
+                service="controller",
+            )
+
+        payloads = [call.kwargs["json"] for call in self.svc.session.post.call_args_list]
+        self.assertEqual(payloads[-1], {"id": 2, "associate": True})
+        self.assertGreaterEqual(len(associate_one_calls), 2)
+
     def test_ordered_transport_failure_after_write_restores_original_order(self):
         """Transport errors after a committed write must still trigger restore."""
         self.svc.search_api.side_effect = [
