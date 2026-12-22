@@ -97,6 +97,7 @@ from ansible.plugins.lookup import LookupBase  # noqa: E402
 try:
     import pytz
     from dateutil import rrule
+    from dateutil import tz as dateutil_tz
 except ImportError as imp_exc:
     LIBRARY_IMPORT_ERROR = imp_exc
 else:
@@ -144,8 +145,13 @@ class LookupModule(LookupBase):
             parsed = datetime.strptime(date_string, "%Y-%m-%d")
 
         if timezone:
-            local = pytz.timezone(timezone).localize(parsed)
-            return local.astimezone(pytz.UTC).replace(tzinfo=None)
+            zone = dateutil_tz.gettz(timezone)
+            if zone is None:
+                raise AnsibleError("Timezone {0} is not available in python-dateutil".format(timezone))
+            # Controller 2.7 uses the first occurrence of a repeated time and the post-transition
+            # offset for a gap. Use the resolved offset, but keep the requested wall time.
+            local = parsed.replace(tzinfo=zone, fold=0)
+            return parsed - dateutil_tz.resolve_imaginary(local).utcoffset()
         return parsed
 
     def run(self, terms, variables=None, **kwargs):
@@ -190,7 +196,7 @@ class LookupModule(LookupBase):
                     try:
                         rrule_kwargs["until"] = LookupModule.parse_date_time(end_on, timezone)
                         until_is_utc = True
-                    except Exception as e:
+                    except (TypeError, ValueError, OverflowError) as e:
                         raise AnsibleError("Parameter end_on must either be an integer or in the format YYYY-MM-DD [HH:MM:SS]") from e
 
             if frequency == "week" and "on_days" in kwargs:

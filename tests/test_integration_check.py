@@ -25,6 +25,7 @@ module_test_name_overrides = {
 }
 tests_to_ignore = [
     "lookup_test",
+    "controller_inventory_plugin_test",
     "setup_gateway",
     "setup_controller",
     "setup_eda",

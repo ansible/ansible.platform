@@ -1,0 +1,15 @@
+---
+minor_changes:
+  - >-
+    controller inventory plugin - migrate the controller inventory plugin from awx.awx as ansible.platform.controller.
+    It reads Controller inventories through the Platform Gateway and percent-encodes named URL slugs so inventory names
+    with spaces or characters such as #, ?, & and % work (https://issues.redhat.com/browse/AAP-92637).
+    Use %2F for a slash in an inventory or organization name. A literal slash is rejected rather than silently removed.
+  - >-
+    controller inventory plugin - credentials come only from the inventory file or the AAP_*/GATEWAY_* environment
+    variables. Unlike awx.awx.controller, tower_cli.cfg files and the CONTROLLER_*/TOWER_* credential variables are not
+    read. The awx.awx option names aap_token (and its controller_oauthtoken/tower_oauthtoken aliases) and aap_request_timeout
+    are rejected with an error naming their replacements (oauth_token and request_timeout). The retry options max_retries
+    and retry_backoff_factor remain supported aliases for aap_max_retries and aap_retry_backoff_factor. Missing credentials
+    raise an error before any request is made. TLS certificates are verified unless verify_ssl is false, as with awx.awx.controller.
+...
