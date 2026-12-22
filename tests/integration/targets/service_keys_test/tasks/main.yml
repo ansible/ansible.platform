@@ -78,6 +78,19 @@
         that:
           - planned_service_key_update is changed
 
+    - name: Read service key after check mode
+      ansible.builtin.set_fact:
+        service_keys_after_check_mode: >-
+          {{ query('ansible.platform.gateway_api', 'service_keys',
+          query_params={'name': test_service_key_name}, **connection_info) }}
+      no_log: true
+
+    - name: Assert check mode did not change the service key
+      ansible.builtin.assert:
+        that:
+          - service_keys_after_check_mode | length == 1
+          - service_keys_after_check_mode[0].is_active | bool
+
     - name: Update the service key active state
       ansible.platform.service_key:
         name: "{{ test_service_key_name }}"
