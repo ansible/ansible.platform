@@ -1,10 +1,13 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Unit tests for APIVersionRegistry (AAP-59525 / ANSTRAT-1640)."""
 
+import runpy
 import shutil
+import sys
 import tempfile
 from pathlib import Path
 
+from ansible_collections.ansible.platform.plugins.plugin_utils.platform import registry as registry_module
 from ansible_collections.ansible.platform.plugins.plugin_utils.platform.registry import (
     APIVersionRegistry,
 )
@@ -47,6 +50,19 @@ def test_discover_versions_populates_services_and_module_versions():
         assert registry.get_service_for_module("org") == "gateway"
     finally:
         shutil.rmtree(api_root, ignore_errors=True)
+
+
+def test_discover_versions_without_packaging(tmp_path, monkeypatch):
+    monkeypatch.setitem(sys.modules, "packaging", None)
+    registry_class = runpy.run_path(registry_module.__file__)["APIVersionRegistry"]
+    for directory in ("v10", "v2"):
+        path = tmp_path / "eda" / directory
+        path.mkdir(parents=True)
+        (path / "eda_project.py").touch()
+
+    registry = registry_class(api_base_path=str(tmp_path))
+    assert registry.get_supported_versions("eda") == ["2", "10"]
+    assert registry.get_modules_for_version("2", service="eda") == ["eda_project"]
 
 
 def test_discover_multi_service():
