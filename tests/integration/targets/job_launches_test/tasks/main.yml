@@ -69,6 +69,32 @@
           - launched_job.finished is sameas true
           - launched_job.finished_at is string
 
+    - name: Launch the test job template without waiting
+      ansible.platform.job_launch:
+        name: "{{ test_job_template_name }}"
+        inventory: "{{ test_inventory_name }}"
+        wait: false
+        timeout: -5
+      register: launched_job_without_wait
+
+    - name: Assert the no-wait launch returned a job reference
+      ansible.builtin.assert:
+        that:
+          - launched_job_without_wait is changed
+          - launched_job_without_wait.id is defined
+          - launched_job_without_wait.failed is false
+
+    - name: Wait for the no-wait launch to complete remotely
+      ansible.platform.job_wait:
+        job_id: "{{ launched_job_without_wait.id }}"
+        timeout: 300
+      register: completed_no_wait_job
+
+    - name: Assert the no-wait launch completed successfully
+      ansible.builtin.assert:
+        that:
+          - completed_no_wait_job.status == 'successful'
+
   always:
     - name: Remove the test job template
       ansible.platform.job_template:
