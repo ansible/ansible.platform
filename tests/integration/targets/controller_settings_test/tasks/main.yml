@@ -46,6 +46,24 @@
         that:
           - planned_settings is changed
 
+    - name: Read Controller setting after check mode
+      ansible.builtin.uri:
+        url: "{{ gateway_hostname | regex_replace('/$', '') }}/api/controller/v2/settings/all/"
+        method: GET
+        user: "{{ gateway_username }}"
+        password: "{{ gateway_password }}"
+        force_basic_auth: true
+        validate_certs: "{{ gateway_validate_certs | bool }}"
+        return_content: true
+      register: settings_after_check_mode
+      delegate_to: localhost
+      no_log: true
+
+    - name: Assert check mode did not change the Controller setting
+      ansible.builtin.assert:
+        that:
+          - settings_after_check_mode.json.AWX_REQUEST_PROFILE == original_awx_request_profile
+
     - name: Toggle Controller setting
       ansible.platform.controller_settings:
         settings:
