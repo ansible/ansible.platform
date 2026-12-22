@@ -10,7 +10,13 @@
   register: eda_ping
   ignore_errors: true
 
-- name: Skip play when EDA is not available
-  ansible.builtin.meta: end_play
+- name: Fail when EDA is not available
+  ansible.builtin.fail:
+    msg: >-
+      Integration prerequisite failed: the EDA API is unavailable at
+      {{ gateway_hostname }}/api/eda/v1/status/ (status:
+      {{ eda_ping.status | default('no response') }}, error:
+      {{ eda_ping.msg | default('unknown error') }}). Dependent tests cannot
+      run; verify the AAP URL, credentials, and EDA service.
   when: eda_ping is not success
 ...

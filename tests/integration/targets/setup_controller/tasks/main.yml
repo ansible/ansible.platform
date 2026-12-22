@@ -10,8 +10,14 @@
   register: controller_ping
   failed_when: false
 
-- name: Skip play when controller is not available
-  ansible.builtin.meta: end_play
+- name: Fail when controller is not available
+  ansible.builtin.fail:
+    msg: >-
+      Integration prerequisite failed: the Controller API is unavailable at
+      {{ gateway_hostname }}/api/controller/v2/ping/ (status:
+      {{ controller_ping.status | default('no response') }}, error:
+      {{ controller_ping.msg | default('unknown error') }}). Dependent tests
+      cannot run; verify the AAP URL, credentials, and Controller service.
   when: controller_ping.status | default(0) != 200
 
 - name: Cache stable Controller fixture IDs for dependent targets
