@@ -51,6 +51,49 @@
         that:
           - idempotent is not changed
 
+    - name: Read credential state before check-mode update
+      ansible.builtin.uri:
+        url: "{{ gateway_hostname | regex_replace('/$', '') }}/api/controller/v2/credentials/{{ created.controller_credential.id }}/"
+        method: GET
+        user: "{{ gateway_username }}"
+        password: "{{ gateway_password }}"
+        force_basic_auth: true
+        validate_certs: "{{ gateway_validate_certs | bool }}"
+      register: credential_before_check_mode
+      delegate_to: localhost
+
+    - name: Predict credential description update without changing the server
+      ansible.platform.controller_credential:
+        name: "{{ name_prefix }}-Test"
+        description: "Check-mode description"
+        credential_type: "Machine"
+        organization: "Default"
+        state: present
+      check_mode: true
+      register: planned_credential_update
+
+    - name: Assert check-mode update predicts a change
+      ansible.builtin.assert:
+        that:
+          - planned_credential_update is changed
+
+    - name: Read credential state after check-mode update
+      ansible.builtin.uri:
+        url: "{{ gateway_hostname | regex_replace('/$', '') }}/api/controller/v2/credentials/{{ created.controller_credential.id }}/"
+        method: GET
+        user: "{{ gateway_username }}"
+        password: "{{ gateway_password }}"
+        force_basic_auth: true
+        validate_certs: "{{ gateway_validate_certs | bool }}"
+      register: credential_after_check_mode
+      delegate_to: localhost
+
+    - name: Assert check-mode update did not change the credential
+      ansible.builtin.assert:
+        that:
+          - credential_after_check_mode.json.description == credential_before_check_mode.json.description
+          - credential_after_check_mode.json.name == credential_before_check_mode.json.name
+
     - name: Check credential exists
       ansible.platform.controller_credential:
         name: "{{ name_prefix }}-Test"
