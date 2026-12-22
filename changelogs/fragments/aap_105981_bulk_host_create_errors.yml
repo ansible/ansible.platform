@@ -1,0 +1,5 @@
+---
+bugfixes:
+  - bulk_host_create - include Controller API validation details on failure
+    responses, matching bulk_host_delete error reporting
+    (https://issues.redhat.com/browse/AAP-105981).

@@ -3,11 +3,13 @@
 
 """Unit tests for the bulk_host_create action plugin."""
 
+import json
 import unittest
 from unittest.mock import MagicMock, patch
 
 from ansible.plugins.action import ActionBase
 from ansible_collections.ansible.platform.plugins.action.bulk_host_create import ActionModule
+from ansible_collections.ansible.platform.plugins.plugin_utils.platform.exceptions import APIError
 
 
 class TestBulkHostCreateAction(unittest.TestCase):
@@ -166,6 +168,134 @@ class TestBulkHostCreateAction(unittest.TestCase):
 
         self.assertTrue(result["failed"])
         self.assertIn("Bulk host create failed", result["msg"])
+        self.assertNotIn("response", result)
+
+    def test_api_error_includes_structured_response(self):
+        action = self._make_action()
+        manager = MagicMock()
+        manager.launch_resource.side_effect = APIError(
+            message="API request failed: HTTP 400",
+            details={"status_code": 400, "response_body": b'{"hosts":{"0":{"name":["Host with this Name already exists."]}}}'},
+            status_code=400,
+        )
+        hosts = [{"name": "dup"}]
+        prepared = {
+            "result": {},
+            "argspec": {"argument_spec": {"inventory": {}, "hosts": {}}},
+            "validated_params": {"inventory": "inv1", "hosts": hosts},
+            "resource_data": {"inventory": "inv1", "hosts": hosts},
+            "write_only_data": {},
+            "manager": manager,
+        }
+
+        with patch.object(action, "_prepare_action", return_value=prepared):
+            result = action.run(task_vars={})
+
+        self.assertEqual(
+            result,
+            {
+                "failed": True,
+                "msg": "API request failed: HTTP 400",
+                "response": {
+                    "status_code": 400,
+                    "json": {"hosts": {"0": {"name": ["Host with this Name already exists."]}}},
+                },
+            },
+        )
+
+    def test_api_error_preserves_validation_json_over_500_bytes(self):
+        """Regression for AAP-105981 truncated Controller validation bodies."""
+        payload = {"hosts": {str(i): {"name": [f"Host with this Name already exists for index {i}."]} for i in range(12)}}
+        body = json.dumps(payload)
+        self.assertGreater(len(body), 500)
+
+        action = self._make_action()
+        manager = MagicMock()
+        manager.launch_resource.side_effect = APIError(
+            message="API request failed: HTTP 400",
+            details={"status_code": 400, "response_body": body.encode("utf-8")},
+            status_code=400,
+        )
+        hosts = [{"name": "dup"}]
+        prepared = {
+            "result": {},
+            "argspec": {"argument_spec": {"inventory": {}, "hosts": {}}},
+            "validated_params": {"inventory": "inv1", "hosts": hosts},
+            "resource_data": {"inventory": "inv1", "hosts": hosts},
+            "write_only_data": {},
+            "manager": manager,
+        }
+
+        with patch.object(action, "_prepare_action", return_value=prepared):
+            result = action.run(task_vars={})
+
+        self.assertEqual(
+            result,
+            {
+                "failed": True,
+                "msg": "API request failed: HTTP 400",
+                "response": {"status_code": 400, "json": payload},
+            },
+        )
+
+    def test_api_error_preserves_plain_text_response(self):
+        action = self._make_action()
+        manager = MagicMock()
+        manager.launch_resource.side_effect = APIError(
+            message="API request failed: HTTP 400",
+            details={"status_code": 400, "response_body": "Invalid host payload"},
+            status_code=400,
+        )
+        hosts = [{"name": "h1"}]
+        prepared = {
+            "result": {},
+            "argspec": {"argument_spec": {"inventory": {}, "hosts": {}}},
+            "validated_params": {"inventory": "inv1", "hosts": hosts},
+            "resource_data": {"inventory": "inv1", "hosts": hosts},
+            "write_only_data": {},
+            "manager": manager,
+        }
+
+        with patch.object(action, "_prepare_action", return_value=prepared):
+            result = action.run(task_vars={})
+
+        self.assertEqual(
+            result,
+            {
+                "failed": True,
+                "msg": "API request failed: HTTP 400",
+                "response": {"status_code": 400, "text": "Invalid host payload"},
+            },
+        )
+
+    def test_http_error_includes_response_body(self):
+        action = self._make_action()
+        manager = MagicMock()
+        http_error = Exception("403 Forbidden")
+        http_error.response = MagicMock(status_code=403)
+        http_error.response.json.return_value = {"detail": "Permission denied"}
+        manager.launch_resource.side_effect = http_error
+        hosts = [{"name": "h1"}]
+        prepared = {
+            "result": {},
+            "argspec": {"argument_spec": {"inventory": {}, "hosts": {}}},
+            "validated_params": {"inventory": "inv1", "hosts": hosts},
+            "resource_data": {"inventory": "inv1", "hosts": hosts},
+            "write_only_data": {},
+            "manager": manager,
+        }
+
+        with patch.object(action, "_prepare_action", return_value=prepared):
+            result = action.run(task_vars={})
+
+        self.assertEqual(
+            result,
+            {
+                "failed": True,
+                "msg": "403 Forbidden",
+                "response": {"status_code": 403, "json": {"detail": "Permission denied"}},
+            },
+        )
 
     def test_inventory_not_found_error(self):
         action = self._make_action()

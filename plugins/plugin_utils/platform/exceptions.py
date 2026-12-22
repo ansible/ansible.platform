@@ -11,6 +11,55 @@ from typing import Any, Dict, Optional
 
 logger = logging.getLogger(__name__)
 
+# Keep Controller validation JSON intact for module results (AAP-105981).
+# A prior 500-byte cap truncated bulk_host_create failure bodies (~685+ bytes).
+MAX_ERROR_RESPONSE_BODY_BYTES = 65536
+
+
+def _cap_utf8_text(text: str, max_bytes: int) -> str:
+    """Truncate text so its UTF-8 encoding never exceeds ``max_bytes``.
+
+    Uses ``errors="ignore"`` on the cut so an incomplete trailing multibyte
+    sequence is dropped instead of being replaced with U+FFFD, which can push
+    the re-encoded size past the cap.
+    """
+    encoded = text.encode("utf-8", errors="replace")
+    if len(encoded) <= max_bytes:
+        return text
+    return encoded[:max_bytes].decode("utf-8", errors="ignore")
+
+
+def normalize_error_response_body(body: Any) -> Any:
+    """Store an API error body for exception details without the old 500-byte trim.
+
+    Parse JSON from the full body first so a byte cap cannot break Controller
+    validation payloads. Cap only non-JSON text/bytes at
+    ``MAX_ERROR_RESPONSE_BODY_BYTES``.
+    """
+    if body is None:
+        return None
+    if isinstance(body, (dict, list)):
+        return body
+
+    raw_bytes = body if isinstance(body, bytes) else None
+    if isinstance(body, bytes):
+        text = body.decode("utf-8", errors="replace")
+    elif isinstance(body, str):
+        text = body
+    else:
+        return body
+
+    try:
+        return json.loads(text)
+    except (TypeError, ValueError):
+        pass
+
+    if raw_bytes is not None:
+        if len(raw_bytes) <= MAX_ERROR_RESPONSE_BODY_BYTES:
+            return raw_bytes
+        return raw_bytes[:MAX_ERROR_RESPONSE_BODY_BYTES]
+    return _cap_utf8_text(text, MAX_ERROR_RESPONSE_BODY_BYTES)
+
 
 def _response_body_as_text(body: Any) -> str:
     """Decode bytes, preserve strings, and JSON-serialize mapping/list bodies."""
@@ -61,6 +110,49 @@ def format_error_response_body(exception: Exception) -> str:
         return str(json.loads(body))
     except (TypeError, ValueError):
         return str(body)
+
+
+def get_error_response(exc: Exception) -> Optional[Dict[str, Any]]:
+    """Return an API error response in the legacy module shape, if available.
+
+    Used by bulk host create/delete (and similar) so Controllers validation
+    details are preserved on ``result["response"]`` instead of only a generic
+    HTTP status message.
+    """
+    error_details = getattr(exc, "details", None)
+    if not isinstance(error_details, dict):
+        error_details = {}
+
+    status_code = error_details.get("status_code")
+    if status_code is None:
+        status_code = getattr(exc, "status_code", None)
+    response_body = error_details.get("response_body")
+    body_is_json = response_body is not None and not isinstance(response_body, (str, bytes))
+
+    if response_body is None:
+        api_response = getattr(exc, "response", None)
+        if api_response is not None:
+            status_code = getattr(api_response, "status_code", status_code)
+            try:
+                response_body = api_response.json()
+                body_is_json = True
+            except (AttributeError, TypeError, ValueError):
+                response_body = getattr(api_response, "text", None)
+
+    if response_body is None:
+        return {"status_code": status_code} if status_code is not None else None
+
+    if isinstance(response_body, bytes):
+        response_body = response_body.decode("utf-8", errors="replace")
+    if not body_is_json and isinstance(response_body, str):
+        try:
+            response_body = json.loads(response_body)
+            body_is_json = True
+        except ValueError:
+            pass
+
+    body_key = "json" if body_is_json else "text"
+    return {"status_code": status_code, body_key: response_body}
 
 
 class PlatformError(Exception):
@@ -392,7 +484,7 @@ def classify_exception(exception: Exception, operation: Optional[str] = None, re
             status_code = getattr(response, "status_code", None)
         details = {"status_code": status_code, "original_exception": str(exception)}
         if response_body:
-            details["response_body"] = response_body[:500]
+            details["response_body"] = normalize_error_response_body(response_body)
         return APIError(
             message=f"{status_code} {str(exception)}" if status_code else str(exception),
             operation=operation,

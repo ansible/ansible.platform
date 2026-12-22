@@ -21,7 +21,15 @@ if TYPE_CHECKING:
 from ..platform.base_client import BaseAPIClient
 from ..platform.config import GatewayConfig
 from ..platform.credential_manager import get_credential_manager
-from ..platform.exceptions import APIError, AuthenticationError, PlatformError, ResourceNotFoundError, format_error_response_body, get_error_response_body
+from ..platform.exceptions import (
+    APIError,
+    AuthenticationError,
+    PlatformError,
+    ResourceNotFoundError,
+    format_error_response_body,
+    get_error_response_body,
+    normalize_error_response_body,
+)
 from ..platform.idempotency import canonical_json_object
 from ..platform.query_params import normalize_query_params
 from ..platform.retry import SINGLE_ATTEMPT_METHODS, RetryConfig, retry_http_request
@@ -232,7 +240,11 @@ class PlatformService(BaseAPIClient):
                     message="Authentication failed: HTTP 401",
                     operation=operation,
                     resource=resource,
-                    details={"status_code": response.status_code, "url": url, "response_body": response.text[:500]},
+                    details={
+                        "status_code": response.status_code,
+                        "url": url,
+                        "response_body": normalize_error_response_body(response.text),
+                    },
                 )
 
             response = send_request()
@@ -241,7 +253,11 @@ class PlatformService(BaseAPIClient):
                     message="Authentication failed: HTTP 401",
                     operation=operation,
                     resource=resource,
-                    details={"status_code": response.status_code, "url": url, "response_body": response.text[:500]},
+                    details={
+                        "status_code": response.status_code,
+                        "url": url,
+                        "response_body": normalize_error_response_body(response.text),
+                    },
                 )
 
         return response
