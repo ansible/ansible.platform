@@ -1,0 +1,5 @@
+---
+bugfixes:
+  - organization - preserve Controller instance group priority order when reconciling
+    associations; check mode and ``changed`` now detect reorders with the same membership
+    (https://issues.redhat.com/browse/AAP-105979).

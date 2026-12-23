@@ -10,9 +10,10 @@ import logging
 import time
 from abc import ABC, abstractmethod
 from dataclasses import asdict
-from typing import Any, Dict, Optional, Tuple
+from typing import Any, Callable, Dict, Optional, Sequence, Tuple
 from urllib.parse import quote
 
+from ..platform import associations as association_helpers
 from ..platform.config import GatewayConfig
 from ..platform.exceptions import APIError, ResourceNotFoundError, ValidationError
 from ..platform.loader import DynamicClassLoader
@@ -43,6 +44,7 @@ class BaseAPIClient(ABC):
 
     # Keep batched GET URLs below common reverse-proxy request-line limits.
     MAX_BATCH_LOOKUP_URL_BYTES = 6000
+    ORDERED_ASSOCIATIONS = association_helpers.ORDERED_ASSOCIATIONS
 
     def __init__(self, config: GatewayConfig):
         """
@@ -720,6 +722,56 @@ class BaseAPIClient(ABC):
         result = asdict(mixin_class.from_api(api_result, context)) if api_result is not None else {}
         result.update(plan.result)
         return result
+
+    def _ensure_association_ids_exist(self, endpoint: str, resource_ids: Sequence[int], service: str) -> None:
+        """Fail before mutation when any ordered association target ID is missing."""
+        version = self.get_api_version(service)
+        for rid in resource_ids:
+            path = f"/api/{service}/v{version}/{endpoint.strip('/')}/{int(rid)}/"
+            try:
+                self.search_api(path, service=service)
+            except APIError as exc:
+                if exc.status_code == 404:
+                    raise ValueError(
+                        "Association target '%s' ID %s was not found; no associations were changed" % (endpoint, rid)
+                    ) from exc
+                raise
+
+    def _restore_ordered_associations(
+        self,
+        assoc_path: str,
+        association_field: str,
+        original_ids: Sequence[int],
+        service: str,
+        post_association: Callable[[str, int], None],
+    ) -> None:
+        """Re-apply the pre-mutation ordered association list after a failed rewrite.
+
+        Attempts every restore operation even if one fails, then raises a single
+        error listing unrestored association IDs. Final order is not guaranteed
+        when any re-add fails.
+        """
+        current = self.search_api(assoc_path, return_all=True, max_objects=100000, service=service)
+        current_ids = [item["id"] for item in current.get("results", [])]
+        restore_ops = association_helpers.restore_ordered_association_operations(current_ids, original_ids)
+        failures = []
+        for operation, rid in restore_ops:
+            try:
+                post_association(operation, rid)
+            except Exception as exc:
+                failures.append((operation, rid, exc))
+        if not failures:
+            return
+        unrestored_ids = [rid for operation, rid, _exc in failures if operation == "associate"]
+        error_details = "; ".join("%s %s: %s" % (operation, rid, exc) for operation, rid, exc in failures)
+        raise RuntimeError(
+            "Failed to fully restore original %s associations; order is not guaranteed. "
+            "Unrestored association IDs: %s. Errors: %s"
+            % (association_field, unrestored_ids, error_details)
+        )
+
+    def _format_association_restore_error(self, apply_message: str, association_field: str, restore_error: BaseException) -> str:
+        return "%s; additionally failed to restore original %s order: %s" % (apply_message, association_field, restore_error)
 
     def is_workflow_approval_template(self, template_id: int) -> bool:
         """Check whether a unified_job_template ID refers to a workflow approval template."""

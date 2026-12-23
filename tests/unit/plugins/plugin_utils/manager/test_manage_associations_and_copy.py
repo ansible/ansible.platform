@@ -27,9 +27,11 @@ def _service(base_url="https://gw.example.com"):
     service.config = None
     service.verify_ssl = True
     service.ca_bundle = None
+    service.api_versions = {"gateway": "2", "controller": "2"}
     service.lookup_resource_id = MagicMock()
     service.search_api = MagicMock()
     service._make_request = MagicMock()
+    service.get_api_version = MagicMock(return_value="2")
     return service
 
 
@@ -54,6 +56,36 @@ class TestManageAssociations(unittest.TestCase):
                 self.assertEqual(changed, expected)
         service.session.post.assert_not_called()
         service._make_request.assert_not_called()
+
+    def test_ordered_check_mode_detects_reorder(self):
+        """Instance group priority is order-sensitive in check mode."""
+        service = _service()
+        service.search_api.return_value = {"results": [{"id": 1}, {"id": 2}]}
+        self.assertTrue(
+            service.manage_associations(
+                "/api/controller/v2/organizations",
+                7,
+                "instance_groups",
+                [2, 1],
+                "instance_groups",
+                "name",
+                service="controller",
+                check_mode=True,
+            )
+        )
+        self.assertFalse(
+            service.manage_associations(
+                "/api/controller/v2/organizations",
+                7,
+                "instance_groups",
+                [1, 2],
+                "instance_groups",
+                "name",
+                service="controller",
+                check_mode=True,
+            )
+        )
+        service.session.post.assert_not_called()
 
     def setUp(self):
         self.svc = _service()
@@ -126,8 +158,8 @@ class TestManageAssociations(unittest.TestCase):
         expected_url = "https://gw.example.com/api/controller/v2/job_templates/42/credentials/"
         self.assertTrue(all(c.args[0] == expected_url for c in self.svc.session.post.call_args_list))
         payloads = [c.kwargs["json"] for c in self.svc.session.post.call_args_list]
-        self.assertIn({"id": 3, "associate": True}, payloads)
-        self.assertIn({"id": 2, "disassociate": True}, payloads)
+        # Unordered fields must add before remove so a failed associate leaves current membership intact.
+        self.assertEqual(payloads, [{"id": 3, "associate": True}, {"id": 2, "disassociate": True}])
 
     def test_preserve_existing_keeps_unrequested_associations(self):
         self.svc.search_api.return_value = {"results": [{"id": 1}, {"id": 2}]}
@@ -164,6 +196,248 @@ class TestManageAssociations(unittest.TestCase):
 
         self.assertFalse(changed)
         self.svc.session.post.assert_not_called()
+
+    def test_ordered_reorder_clears_and_reassociates_in_sequence(self):
+        """Same membership with a new order must rewrite associations in priority order."""
+        self.svc.search_api.return_value = {"results": [{"id": 1}, {"id": 2}]}
+
+        changed = self.svc.manage_associations(
+            "/api/controller/v2/organizations",
+            7,
+            "instance_groups",
+            [2, 1],
+            "instance_groups",
+            "name",
+            service="controller",
+        )
+
+        self.assertTrue(changed)
+        payloads = [call.kwargs["json"] for call in self.svc.session.post.call_args_list]
+        self.assertEqual(
+            payloads,
+            [
+                {"id": 1, "disassociate": True},
+                {"id": 2, "disassociate": True},
+                {"id": 2, "associate": True},
+                {"id": 1, "associate": True},
+            ],
+        )
+
+    def test_ordered_same_sequence_is_unchanged(self):
+        self.svc.search_api.return_value = {"results": [{"id": 2}, {"id": 1}]}
+
+        changed = self.svc.manage_associations(
+            "/api/controller/v2/organizations",
+            7,
+            "instance_groups",
+            [2, 1],
+            "instance_groups",
+            "name",
+            service="controller",
+        )
+
+        self.assertFalse(changed)
+        self.svc.session.post.assert_not_called()
+
+    def test_unordered_ignores_sequence(self):
+        """Non-ordered associations still treat equal membership as unchanged."""
+        self.svc.search_api.return_value = {"results": [{"id": 1}, {"id": 2}]}
+
+        changed = self.svc.manage_associations(
+            "/api/controller/v2/job_templates",
+            42,
+            "credentials",
+            [2, 1],
+            "credentials",
+            "name",
+            service="controller",
+        )
+
+        self.assertFalse(changed)
+        self.svc.session.post.assert_not_called()
+
+    def test_blank_association_entry_is_rejected(self):
+        self.svc.search_api.return_value = {"results": [{"id": 1}]}
+
+        with self.assertRaisesRegex(ValueError, "must not be blank"):
+            self.svc.manage_associations(
+                "/api/controller/v2/organizations",
+                7,
+                "instance_groups",
+                ["", 1],
+                "instance_groups",
+                "name",
+                service="controller",
+            )
+
+        self.svc.session.post.assert_not_called()
+
+    def test_unresolved_association_entry_is_rejected(self):
+        self.svc.lookup_resource_id.return_value = None
+        self.svc.search_api.return_value = {"results": [{"id": 1}]}
+
+        with self.assertRaisesRegex(ValueError, "Could not resolve association entry"):
+            self.svc.manage_associations(
+                "/api/controller/v2/organizations",
+                7,
+                "instance_groups",
+                ["missing-ig"],
+                "instance_groups",
+                "name",
+                service="controller",
+            )
+
+        self.svc.session.post.assert_not_called()
+
+    def test_ordered_missing_numeric_id_rejected_before_writes(self):
+        """Bogus numeric IDs must fail before ordered detach/rewrite starts."""
+        from ansible_collections.ansible.platform.plugins.plugin_utils.platform.exceptions import APIError
+
+        self.svc.search_api.side_effect = [
+            {"results": [{"id": 1}, {"id": 2}]},
+            {"id": 2},
+            {"id": 1},
+            APIError("not found", status_code=404),
+        ]
+
+        with self.assertRaisesRegex(ValueError, "ID 999999 was not found"):
+            self.svc.manage_associations(
+                "/api/controller/v2/organizations",
+                7,
+                "instance_groups",
+                [2, 1, 999999],
+                "instance_groups",
+                "name",
+                service="controller",
+            )
+
+        self.svc.session.post.assert_not_called()
+
+    def test_ordered_attach_failure_restores_original_order(self):
+        """If a later associate fails after mutation, restore the original ordered list."""
+        self.svc.search_api.side_effect = [
+            {"results": [{"id": 1}, {"id": 2}]},
+            {"id": 2},
+            {"id": 1},
+            {"id": 3},
+            {"results": [{"id": 2}, {"id": 1}]},
+        ]
+
+        def _post(url, json=None, timeout=None, verify=None):
+            resp = _resp()
+            if json == {"id": 3, "associate": True}:
+                import requests
+
+                http_error = requests.exceptions.HTTPError(response=resp)
+                resp.raise_for_status.side_effect = http_error
+            return resp
+
+        self.svc.session.post.side_effect = _post
+
+        with self.assertRaisesRegex(ValueError, "Failed to associate instance_groups ID 3"):
+            self.svc.manage_associations(
+                "/api/controller/v2/organizations",
+                7,
+                "instance_groups",
+                [2, 1, 3],
+                "instance_groups",
+                "name",
+                service="controller",
+            )
+
+        payloads = [call.kwargs["json"] for call in self.svc.session.post.call_args_list]
+        self.assertEqual(
+            payloads,
+            [
+                {"id": 1, "disassociate": True},
+                {"id": 2, "disassociate": True},
+                {"id": 2, "associate": True},
+                {"id": 1, "associate": True},
+                {"id": 3, "associate": True},
+                {"id": 2, "disassociate": True},
+                {"id": 1, "disassociate": True},
+                {"id": 1, "associate": True},
+                {"id": 2, "associate": True},
+            ],
+        )
+
+    def test_ordered_restore_attempts_all_readds_then_reports_unrestored_ids(self):
+        """A failed restore re-add must not skip later original IDs."""
+        self.svc.search_api.side_effect = [
+            {"results": [{"id": 1}, {"id": 2}]},
+            {"id": 2},
+            {"id": 1},
+            {"id": 3},
+            {"results": [{"id": 2}, {"id": 1}]},
+        ]
+        associate_one_calls = []
+
+        def _post(url, json=None, timeout=None, verify=None):
+            resp = _resp()
+            if json == {"id": 3, "associate": True}:
+                import requests
+
+                http_error = requests.exceptions.HTTPError(response=resp)
+                resp.raise_for_status.side_effect = http_error
+                return resp
+            if json == {"id": 1, "associate": True}:
+                associate_one_calls.append(True)
+                if len(associate_one_calls) >= 2:
+                    raise OSError("restore associate 1 failed")
+            return resp
+
+        self.svc.session.post.side_effect = _post
+
+        with self.assertRaisesRegex(ValueError, r"Unrestored association IDs: \[1\]"):
+            self.svc.manage_associations(
+                "/api/controller/v2/organizations",
+                7,
+                "instance_groups",
+                [2, 1, 3],
+                "instance_groups",
+                "name",
+                service="controller",
+            )
+
+        payloads = [call.kwargs["json"] for call in self.svc.session.post.call_args_list]
+        self.assertEqual(payloads[-1], {"id": 2, "associate": True})
+        self.assertGreaterEqual(len(associate_one_calls), 2)
+
+    def test_ordered_transport_failure_after_write_restores_original_order(self):
+        """Transport errors after a committed write must still trigger restore."""
+        self.svc.search_api.side_effect = [
+            {"results": [{"id": 1}]},
+            {"id": 2},
+            {"results": []},
+        ]
+
+        def _post(url, json=None, timeout=None, verify=None):
+            if json == {"id": 2, "associate": True}:
+                raise OSError("connection lost")
+            return _resp()
+
+        self.svc.session.post.side_effect = _post
+
+        with self.assertRaises(OSError):
+            self.svc.manage_associations(
+                "/api/controller/v2/organizations",
+                7,
+                "instance_groups",
+                [2],
+                "instance_groups",
+                "name",
+                service="controller",
+            )
+
+        payloads = [call.kwargs["json"] for call in self.svc.session.post.call_args_list]
+        self.assertEqual(
+            payloads,
+            [
+                {"id": 1, "disassociate": True},
+                {"id": 2, "associate": True},
+                {"id": 1, "associate": True},
+            ],
+        )
 
     def test_numeric_desired_items_skip_lookup(self):
         self.svc.search_api.return_value = {"results": []}
@@ -229,7 +503,9 @@ class TestManageAssociations(unittest.TestCase):
 
         self.svc.manage_associations("job_templates", 42, "credentials", [5], "credentials", "name", service="controller")
 
-        self.svc.search_api.assert_called_once_with("/api/controller/v2/job_templates/42/credentials/", return_all=True, max_objects=100000)
+        self.svc.search_api.assert_called_once_with(
+            "/api/controller/v2/job_templates/42/credentials/", return_all=True, max_objects=100000, service="controller"
+        )
         self.svc.session.post.assert_called_once_with(
             "https://gw.example.com/api/controller/v2/job_templates/42/credentials/",
             json={"id": 5, "associate": True},
@@ -248,7 +524,9 @@ class TestManageAssociations(unittest.TestCase):
         # disassociate calls for ids that would have been invisible without pagination.
         self.assertFalse(changed)
         self.svc.session.post.assert_not_called()
-        self.svc.search_api.assert_called_once_with("/api/controller/v2/job_templates/42/credentials/", return_all=True, max_objects=100000)
+        self.svc.search_api.assert_called_once_with(
+            "/api/controller/v2/job_templates/42/credentials/", return_all=True, max_objects=100000, service="gateway"
+        )
 
     def test_current_associations_over_200_follow_multiple_pages(self):
         """All association pages are considered when reconciling more than 200 items."""

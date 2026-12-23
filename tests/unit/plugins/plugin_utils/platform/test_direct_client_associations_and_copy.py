@@ -25,12 +25,13 @@ def _client(base_url="https://gw.example.com"):
     client._authenticated = True
     client.base_url = base_url
     client.cache = {}
-    client.api_versions = {"gateway": "2"}
+    client.api_versions = {"gateway": "2", "controller": "2"}
     client.api_version = "2"
     client.session = MagicMock()
     client.session.headers = {}
     client.lookup_resource_id = MagicMock()
     client.search_api = MagicMock()
+    client.get_api_version = MagicMock(return_value="2")
     return client
 
 
@@ -51,6 +52,37 @@ class TestManageAssociations(unittest.TestCase):
             with self.subTest(desired=desired, preserve=preserve):
                 changed = client.manage_associations("groups", 42, "hosts", desired, "hosts", "name", preserve_existing=preserve, check_mode=True)
                 self.assertEqual(changed, expected)
+        client._make_request.assert_not_called()
+
+    def test_ordered_check_mode_detects_reorder(self):
+        """Instance group priority is order-sensitive in check mode."""
+        client = _client()
+        client._make_request = MagicMock()
+        client.search_api.return_value = {"results": [{"id": 1}, {"id": 2}]}
+        self.assertTrue(
+            client.manage_associations(
+                "/api/controller/v2/organizations",
+                7,
+                "instance_groups",
+                [2, 1],
+                "instance_groups",
+                "name",
+                service="controller",
+                check_mode=True,
+            )
+        )
+        self.assertFalse(
+            client.manage_associations(
+                "/api/controller/v2/organizations",
+                7,
+                "instance_groups",
+                [1, 2],
+                "instance_groups",
+                "name",
+                service="controller",
+                check_mode=True,
+            )
+        )
         client._make_request.assert_not_called()
 
     def setUp(self):
@@ -74,8 +106,8 @@ class TestManageAssociations(unittest.TestCase):
         self.assertTrue(changed)
         post_calls = [c for c in mock_request.call_args_list if c.args[0] == "POST"]
         payloads = [c.kwargs["json"] for c in post_calls]
-        self.assertIn({"id": 3, "associate": True}, payloads)
-        self.assertIn({"id": 2, "disassociate": True}, payloads)
+        # Unordered fields must add before remove so a failed associate leaves current membership intact.
+        self.assertEqual(payloads, [{"id": 3, "associate": True}, {"id": 2, "disassociate": True}])
 
     def test_preserve_existing_keeps_unrequested_associations(self):
         self.client.lookup_resource_id.side_effect = lambda endpoint, field, value, service, extra_query_params=None: {"cred-c": 3}[value]
@@ -108,6 +140,242 @@ class TestManageAssociations(unittest.TestCase):
         self.assertFalse(changed)
         mock_request.assert_not_called()
 
+    def test_ordered_reorder_clears_and_reassociates_in_sequence(self):
+        """Same membership with a new order must rewrite associations in priority order."""
+        self.client.search_api.return_value = {"results": [{"id": 1}, {"id": 2}]}
+
+        with unittest.mock.patch.object(self.client, "_make_request") as mock_request:
+            changed = self.client.manage_associations(
+                "/api/controller/v2/organizations",
+                7,
+                "instance_groups",
+                [2, 1],
+                "instance_groups",
+                "name",
+                service="controller",
+            )
+
+        self.assertTrue(changed)
+        payloads = [call.kwargs["json"] for call in mock_request.call_args_list]
+        self.assertEqual(
+            payloads,
+            [
+                {"id": 1, "disassociate": True},
+                {"id": 2, "disassociate": True},
+                {"id": 2, "associate": True},
+                {"id": 1, "associate": True},
+            ],
+        )
+
+    def test_ordered_same_sequence_is_unchanged(self):
+        self.client.search_api.return_value = {"results": [{"id": 2}, {"id": 1}]}
+
+        with unittest.mock.patch.object(self.client, "_make_request") as mock_request:
+            changed = self.client.manage_associations(
+                "/api/controller/v2/organizations",
+                7,
+                "instance_groups",
+                [2, 1],
+                "instance_groups",
+                "name",
+                service="controller",
+            )
+
+        self.assertFalse(changed)
+        mock_request.assert_not_called()
+
+    def test_unordered_ignores_sequence(self):
+        """Non-ordered associations still treat equal membership as unchanged."""
+        self.client.search_api.return_value = {"results": [{"id": 1}, {"id": 2}]}
+
+        with unittest.mock.patch.object(self.client, "_make_request") as mock_request:
+            changed = self.client.manage_associations(
+                "/api/controller/v2/job_templates",
+                42,
+                "credentials",
+                [2, 1],
+                "credentials",
+                "name",
+                service="controller",
+            )
+
+        self.assertFalse(changed)
+        mock_request.assert_not_called()
+
+    def test_blank_association_entry_is_rejected(self):
+        self.client.search_api.return_value = {"results": [{"id": 1}]}
+
+        with unittest.mock.patch.object(self.client, "_make_request") as mock_request:
+            with self.assertRaisesRegex(ValueError, "must not be blank"):
+                self.client.manage_associations(
+                    "/api/controller/v2/organizations",
+                    7,
+                    "instance_groups",
+                    ["", 1],
+                    "instance_groups",
+                    "name",
+                    service="controller",
+                )
+
+        mock_request.assert_not_called()
+
+    def test_unresolved_association_entry_is_rejected(self):
+        self.client.lookup_resource_id.return_value = None
+        self.client.search_api.return_value = {"results": [{"id": 1}]}
+
+        with unittest.mock.patch.object(self.client, "_make_request") as mock_request:
+            with self.assertRaisesRegex(ValueError, "Could not resolve association entry"):
+                self.client.manage_associations(
+                    "/api/controller/v2/organizations",
+                    7,
+                    "instance_groups",
+                    ["missing-ig"],
+                    "instance_groups",
+                    "name",
+                    service="controller",
+                )
+
+        mock_request.assert_not_called()
+
+    def test_ordered_missing_numeric_id_rejected_before_writes(self):
+        """Bogus numeric IDs must fail before ordered detach/rewrite starts."""
+        self.client.search_api.side_effect = [
+            {"results": [{"id": 1}, {"id": 2}]},
+            {"id": 2},
+            {"id": 1},
+            APIError("not found", status_code=404),
+        ]
+
+        with unittest.mock.patch.object(self.client, "_make_request") as mock_request:
+            with self.assertRaisesRegex(ValueError, "ID 999999 was not found"):
+                self.client.manage_associations(
+                    "/api/controller/v2/organizations",
+                    7,
+                    "instance_groups",
+                    [2, 1, 999999],
+                    "instance_groups",
+                    "name",
+                    service="controller",
+                )
+
+        mock_request.assert_not_called()
+
+    def test_ordered_attach_failure_restores_original_order(self):
+        """If a later associate fails after mutation, restore the original ordered list."""
+        self.client.search_api.side_effect = [
+            {"results": [{"id": 1}, {"id": 2}]},
+            {"id": 2},
+            {"id": 1},
+            {"id": 3},
+            {"results": [{"id": 2}, {"id": 1}]},
+        ]
+
+        def _post(method, url, operation=None, resource=None, json=None, **kwargs):
+            if json == {"id": 3, "associate": True}:
+                raise APIError("rejected", operation="associate", resource="instance_groups", status_code=400)
+            return _http_resp()
+
+        with unittest.mock.patch.object(self.client, "_make_request", side_effect=_post) as mock_request:
+            with self.assertRaisesRegex(APIError, "Failed to associate instance_groups ID 3"):
+                self.client.manage_associations(
+                    "/api/controller/v2/organizations",
+                    7,
+                    "instance_groups",
+                    [2, 1, 3],
+                    "instance_groups",
+                    "name",
+                    service="controller",
+                )
+
+        payloads = [call.kwargs["json"] for call in mock_request.call_args_list]
+        self.assertEqual(
+            payloads,
+            [
+                {"id": 1, "disassociate": True},
+                {"id": 2, "disassociate": True},
+                {"id": 2, "associate": True},
+                {"id": 1, "associate": True},
+                {"id": 3, "associate": True},
+                {"id": 2, "disassociate": True},
+                {"id": 1, "disassociate": True},
+                {"id": 1, "associate": True},
+                {"id": 2, "associate": True},
+            ],
+        )
+
+    def test_ordered_restore_attempts_all_readds_then_reports_unrestored_ids(self):
+        """A failed restore re-add must not skip later original IDs."""
+        self.client.search_api.side_effect = [
+            {"results": [{"id": 1}, {"id": 2}]},
+            {"id": 2},
+            {"id": 1},
+            {"id": 3},
+            {"results": [{"id": 2}, {"id": 1}]},
+        ]
+        associate_one_calls = []
+
+        def _post(method, url, operation=None, resource=None, json=None, **kwargs):
+            if json == {"id": 3, "associate": True}:
+                raise APIError("rejected", operation="associate", resource="instance_groups", status_code=400)
+            if json == {"id": 1, "associate": True}:
+                associate_one_calls.append(True)
+                if len(associate_one_calls) >= 2:
+                    raise OSError("restore associate 1 failed")
+            return _http_resp()
+
+        with unittest.mock.patch.object(self.client, "_make_request", side_effect=_post) as mock_request:
+            with self.assertRaisesRegex(APIError, r"Unrestored association IDs: \[1\]"):
+                self.client.manage_associations(
+                    "/api/controller/v2/organizations",
+                    7,
+                    "instance_groups",
+                    [2, 1, 3],
+                    "instance_groups",
+                    "name",
+                    service="controller",
+                )
+
+        payloads = [call.kwargs["json"] for call in mock_request.call_args_list]
+        self.assertIn({"id": 2, "associate": True}, payloads)
+        # Rewrite associates 2 then 1, then fails on 3; restore clears and retries 1 (fails) then 2.
+        self.assertEqual(payloads[-1], {"id": 2, "associate": True})
+        self.assertGreaterEqual(associate_one_calls.__len__(), 2)
+
+    def test_ordered_transport_failure_after_write_restores_original_order(self):
+        """Transport errors after a committed write must still trigger restore."""
+        self.client.search_api.side_effect = [
+            {"results": [{"id": 1}]},
+            {"id": 2},
+            {"results": []},
+        ]
+
+        def _post(method, url, operation=None, resource=None, json=None, **kwargs):
+            if json == {"id": 2, "associate": True}:
+                raise OSError("connection lost")
+            return _http_resp()
+
+        with unittest.mock.patch.object(self.client, "_make_request", side_effect=_post) as mock_request:
+            with self.assertRaises(OSError):
+                self.client.manage_associations(
+                    "/api/controller/v2/organizations",
+                    7,
+                    "instance_groups",
+                    [2],
+                    "instance_groups",
+                    "name",
+                    service="controller",
+                )
+
+        payloads = [call.kwargs["json"] for call in mock_request.call_args_list]
+        self.assertEqual(
+            payloads,
+            [
+                {"id": 1, "disassociate": True},
+                {"id": 2, "associate": True},
+                {"id": 1, "associate": True},
+            ],
+        )
+
     def test_current_associations_are_paginated(self):
         """Regression test: associations beyond page 1 must not be treated as absent."""
         self.client.search_api.return_value = {"results": [{"id": i} for i in range(1, 31)]}
@@ -117,7 +385,9 @@ class TestManageAssociations(unittest.TestCase):
 
         self.assertFalse(changed)
         mock_request.assert_not_called()
-        self.client.search_api.assert_called_once_with("/api/controller/v2/job_templates/42/credentials/", return_all=True, max_objects=100000)
+        self.client.search_api.assert_called_once_with(
+            "/api/controller/v2/job_templates/42/credentials/", return_all=True, max_objects=100000, service="gateway"
+        )
 
     def test_current_associations_over_200_follow_multiple_pages(self):
         """All association pages are considered when reconciling more than 200 items."""
@@ -192,7 +462,9 @@ class TestManageAssociations(unittest.TestCase):
         with unittest.mock.patch.object(self.client, "_make_request") as mock_request:
             self.client.manage_associations("job_templates", 42, "credentials", [5], "credentials", "name", service="controller")
 
-        self.client.search_api.assert_called_once_with("/api/controller/v2/job_templates/42/credentials/", return_all=True, max_objects=100000)
+        self.client.search_api.assert_called_once_with(
+            "/api/controller/v2/job_templates/42/credentials/", return_all=True, max_objects=100000, service="controller"
+        )
         mock_request.assert_called_once_with(
             "POST",
             "https://gw.example.com/api/controller/v2/job_templates/42/credentials/",
