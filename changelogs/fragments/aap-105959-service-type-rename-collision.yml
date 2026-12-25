@@ -1,0 +1,5 @@
+---
+bugfixes:
+  - >-
+    service_type - Refuse a rename when ``new_name`` already belongs to a
+    different service type, so neither resource is overwritten (AAP-105959).
